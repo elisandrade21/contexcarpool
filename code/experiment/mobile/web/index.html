@@ -416,11 +416,12 @@ const BOARD=[["Recife",0,null,"Recife"],["Igarassu",30,[-7.8342,-34.9064],"Igara
 let JP=null;
 function recifeJP(){if(JP)return JP;const B=DATA.demo.Brazil,ps=B.offers.map(o=>+o.price_per_km).sort((a,b)=>a-b);
   const lo=ps[0],hi=ps[ps.length-1];
-  JP={...B,offers:B.offers.map(o=>({...o,distance:String(ROUTE_KM),price_per_km:(0.22+0.12*((+o.price_per_km-lo)/((hi-lo)||1))).toFixed(4)}))};return JP;}
+  const K=0.35,c0=B.context;   // simulated pickups moved closer (about 2 to 35 min on foot) so the walking times look realistic
+  JP={...B,offers:B.offers.map(o=>({...o,plat:+(c0.lat+(o.plat-c0.lat)*K).toFixed(6),plon:+(c0.lon+(o.plon-c0.lon)*K).toFixed(6),distance:String(ROUTE_KM),price_per_km:(0.22+0.12*((+o.price_per_km-lo)/((hi-lo)||1))).toFixed(4)}))};return JP;}
 function boarded(J,k){const b=BOARD[k];if(!b[2])return J;const c0=J.context,lat=b[2][0],lon=b[2][1];
   const ctx={...c0,lat,lon,cos:+Math.cos(lat*Math.PI/180).toFixed(6)};
   return {...J,context:ctx,offers:J.offers.map(o=>({...o,distance:String(ROUTE_KM-b[1]),dep:o.dep+Math.round(b[1]/KMH*60),
-    plat:+(lat+(o.plat-c0.lat)*0.5).toFixed(6),plon:+(lon+(o.plon-c0.lon)*0.5).toFixed(6)}))};}
+    plat:+(lat+(o.plat-c0.lat)).toFixed(6),plon:+(lon+(o.plon-c0.lon)).toFixed(6)}))};}
 const isJP=()=>CITIES[city][1]==="Brazil";
 function setCity(i){city=i;if(!isJP())board=0;S=isJP()?boarded(recifeJP(),board):DATA.demo[CITIES[i][1]];base=S.context;byId=new Map(S.offers.map(o=>[o.id,o]));sel=[];chosen=null;
   $("title").textContent=isJP()?"Recife → João Pessoa":`From ${CITIES[i][0]}`;

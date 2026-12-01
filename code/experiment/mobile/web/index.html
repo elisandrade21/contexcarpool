@@ -434,9 +434,28 @@ let city=0,S,base,byId,board=0;
 // rescaled to a plausible range and the trip length is the real route. Each route has boarding points (name, km from the start, place).
 // walk:false (intercity): choosing a boarding point means the passenger is there. walk:true (inside the city): the passenger stays
 // where they are and walks to the point, so the engine itself judges the walk (R9-R12) from the real position.
-// Price rule (display only, the scoring is untouched): stretch km x price per km; the price per km never exceeds half of the
-// simulated car cost per km (CAR_KM), because the driver pays a share too; no platform fee.
-const CAR_KM=0.70;
+// Fair price rule (display only: the engine, the rules, the grades and the Check tab never see it). No platform fee.
+//  2.1 On every part of the route the car cost per km is split equally among the people on board there, driver included.
+//  2.2 Walking to the pickup spares the driver a detour: the passenger gets WALK_SHARE of the cost of the detour avoided.
+//  2.3 If the driver leaves the route to pick the passenger up, the cost of those km is added to that passenger's price.
+//  2.4 Cap: never more than the cost of driving the same stretch alone (car cost per km x stretch km).
+// SIMULATION PARAMETERS (prototype choices, no published source):
+//  CAR_KM      highest car cost per km a simulated driver declares (R$ 0.70). Each offer's car cost per km is twice its
+//              price per km, so a passenger alone with the driver pays exactly the offer's price per km, as before.
+//  CAR_SEATS   passenger seats of every simulated car; seats taken = CAR_SEATS - free seats of the offer.
+//  WALK_SHARE  share of the avoided detour cost that goes to the passenger (0.5; the driver keeps the other half as time and km not driven).
+//  DETOUR_MIN  longest detour a driver makes, in minutes at the route speed (5 min); also the most a walk can "avoid".
+const CAR_KM=0.70,CAR_SEATS=4,WALK_SHARE=0.5,DETOUR_MIN=5,CARD_LINE=true;
+/*FARE-BEGIN (pure function, also loaded by /home/user/app_v2_testes/preco_justo.js)*/
+// t = {c: car cost per km, a,b: km where the passenger gets on and off, others: [[a,b],...] stretches of the other passengers,
+//      det: km the driver leaves the route for this passenger, walk: km the passenger walks to the pickup,
+//      share: WALK_SHARE, dmax: longest detour in km}
+function fare(t){const O=t.others||[],cuts=[...new Set([t.a,t.b,...O.flat().filter(x=>x>t.a&&x<t.b)])].sort((x,y)=>x-y);let base=0;
+  for(let i=0;i+1<cuts.length;i++){const m=(cuts[i]+cuts[i+1])/2,n=O.filter(s=>s[0]<=m&&m<s[1]).length;base+=t.c*(cuts[i+1]-cuts[i])/(n+2);}
+  const dmax=t.dmax??Infinity,dk=Math.min(t.det||0,dmax),avoided=Math.max(0,Math.min(2*(t.walk||0),dmax-dk));
+  const det=t.c*dk,off=(t.share??0.5)*t.c*avoided,solo=t.c*(t.b-t.a),raw=Math.max(0,base+det-off);
+  return {price:Math.min(solo,raw),base,det,off,solo,capped:raw>solo,detKm:dk,withN:O.filter(s=>s[0]<t.b&&s[1]>t.a).length};}
+/*FARE-END*/
 const ROUTES={
   Brazil:{name:"Recife → João Pessoa",km:120,kmh:80,lo:0.22,hi:0.34,K:0.35,t:1,dp:4,walk:false,at:null,
     stops:[["Recife",0,null],["Igarassu",30,[-7.8342,-34.9064]],["Goiana",63,[-7.5606,-35.0025]]]},
@@ -454,6 +473,17 @@ function boarded(J,k,r){const b=r.stops[k];if(!b[2])return J;const c0=J.context,
   return {...J,context:ctx,offers:J.offers.map(o=>({...o,distance:String(r.km-b[1]),dep:o.dep+Math.round(b[1]/r.kmh*60),
     plat:+(lat+(o.plat-c0.lat)).toFixed(6),plon:+(lon+(o.plon-c0.lon)).toFixed(6)}))};}
 const isJP=()=>!!R();
+// SIMULATED occupancy and detour (the synthetic search has neither). Both are fixed functions of data the offer already has:
+//  other passengers: one per seat taken (CAR_SEATS - free seats); each rides between two boarding points of the route, picked by a hash of the offer id;
+//  detour: one offer in three (hash of the id) has its pickup off the driver's route; the detour is the distance from that pickup
+//          to the boarding point on the route (there and back counted as one distance), at most DETOUR_MIN minutes of driving.
+const hash=s=>{let h=2166136261;for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619);}return h>>>0;};
+function simOthers(o,r){const N=[0,...r.stops.slice(1).map(s=>s[1]),r.km],P=[];for(let i=0;i<N.length;i++)for(let j=i+1;j<N.length;j++)P.push([N[i],N[j]]);
+  return Array.from({length:Math.max(0,CAR_SEATS-o.seats)},(_,j)=>P[hash(o.id+"#"+j)%P.length]);}
+function simDetour(o,r,k){if(hash(o.id+"d")%3)return 0;const B=DATA.demo.Brazil.context,A=r.stops[k][2]||r.at||[B.lat,B.lon];
+  return Math.min(distM(o,{lat:A[0],lon:A[1],cos:Math.cos(A[0]*Math.PI/180)})/1000,r.kmh*DETOUR_MIN/60);}
+// Price of offer o for a passenger at c who boards at point k of route r (o must be the offer as boarded at k).
+const quote=(o,c,r,k)=>fare({c:2*o.price_per_km,a:r.stops[k][1],b:r.km,others:simOthers(o,r),det:simDetour(o,r,k),walk:distM(o,c)/1000,share:WALK_SHARE,dmax:r.kmh*DETOUR_MIN/60});
 function setCity(i){city=i;const r=R();if(!r||board>=r.stops.length)board=0;S=r?boarded(sim(CITIES[i][1]),board,r):DATA.demo[CITIES[i][1]];base=S.context;byId=new Map(S.offers.map(o=>[o.id,o]));sel=[];chosen=null;
   $("title").textContent=r?r.name:`From ${CITIES[i][0]}`;
   $("boardBox").hidden=!r;
@@ -480,18 +510,22 @@ const dayShort=d=>d.toLocaleDateString(UI,{day:"numeric",month:"short"});
 // What a card shows about one offer, computed once (also used by the map and the comparison).
 function info(o,c){const D=+o.distance,dur=D/KMH()*60,when=new Date(realNow.getTime()+(o.dep-base.now)*60000),d=distM(o,c);
   const n=simNow(),t1=new Date(n.getTime()+864e5);
-  return {D,dur,when,arr:new Date(when.getTime()+dur*60000),left:o.dep-c.now,d,wmin:Math.round(d/83.33),price:o.price_per_km*D,
+  const q=isJP()?quote(o,c,R(),board):null;   // sample cities without a simulated route keep km x price per km
+  return {D,dur,when,arr:new Date(when.getTime()+dur*60000),left:o.dep-c.now,d,wmin:Math.round(d/83.33),price:q?q.price:o.price_per_km*D,q,
     day:dayKey(when)===dayKey(n)?null:dayKey(when)===dayKey(t1)?"Tomorrow":dayShort(when)};}
 function fact(icon,...text){const f=el("span","fact"),s=el("span");s.append(...text);f.append(svg(icon),s);return f;}
 function bar(label,v){const b=el("div","bar"),t=el("div","track"),f=el("div","fill");f.style.width=(v*10)+"%";t.append(f);t.setAttribute("aria-hidden","true");b.append(el("span","lbl",label),el("span","val",`${Number(v).toLocaleString(UI,{maximumFractionDigits:1})}/10`),t);return b;}
 function picks(id,list,get,set){const s=$(id),names=list.map(x=>Array.isArray(x)?x[0]:x),sig=names.join("|");
   if(s.dataset.sig!==sig){s.dataset.sig=sig;s.replaceChildren();names.forEach((x,i)=>s.add(new Option(x,String(i))));s.onchange=()=>{set(+s.value);render();updated();};}s.value=String(get());}
 // Best boarding point (walk routes): among the points ahead on the route that are inside the accepted walk and still reachable
-// on foot before at least one car passes, suggest the one that makes the stretch shortest (cheapest). The passenger decides.
+// on foot before at least one car passes, suggest the one that makes the stretch shortest. The saving shown is the median, over the
+// rides, of the fair price from here minus the fair price from that point. The passenger decides.
 function bestStop(c){const r=R(),lim=WALK[walk][1];if(!r||!r.walk||!isFinite(lim))return null;let best=null;
-  const J=sim(CITIES[city][1]),ps=J.offers.map(o=>+o.price_per_km).sort((a,b)=>a-b),mid=ps[Math.floor(ps.length/2)];
+  const J=sim(CITIES[city][1]);
   for(let k=board+1;k<r.stops.length;k++){const s=r.stops[k],d=distM({plat:s[2][0],plon:s[2][1]},c),w=Math.round(d/83.33);
-    if(d<=lim&&J.offers.some(o=>o.dep+Math.round(s[1]/r.kmh*60)-c.now>=w))best={k,name:s[0],w,save:(s[1]-r.stops[board][1])*mid};}
+    if(d<=lim&&J.offers.some(o=>o.dep+Math.round(s[1]/r.kmh*60)-c.now>=w))best={k,name:s[0],w};}
+  if(best){const T=boarded(J,best.k,r).offers,sv=S.offers.map((o,i)=>quote(o,c,r,board).price-quote(T[i],c,r,best.k).price).sort((a,b)=>a-b);
+    best.save=sv[Math.floor(sv.length/2)];if(best.save<0.005)return null;}
   return best;}
 function card(x,nm,c,total){
   const row=x.row,no=x.no,id=local(row),o=byId.get(id),f=x.f,gone=f.left<0||x.g===2;
@@ -503,6 +537,9 @@ function card(x,nm,c,total){
   w.append(tm,inn);
   p.append(el("div","eur",money(f.price,2)));
   if(isJP()&&board>0)p.append(el("div","ppk",`for ${nf(f.D)} km`));
+  // at most one short line about the price; the calculation itself stays behind the scenes.
+  // CARD_LINE=false moves that line from the card into "Why this position?" (the list then shows the price only).
+  const pl=!f.q?null:f.q.detKm>=0.05?`Driver detours ${nf(f.q.detKm,1)} km`:f.q.withN?`Shared with ${f.q.withN} rider${f.q.withN>1?"s":""}`:null;
   const rk=el("div","no",`Ride ${no}`);rk.setAttribute("aria-hidden","true");
   h.append(w,p);h.setAttribute("aria-hidden","true");
   const facts=el("div","facts"),dots=el("span","dots");dots.setAttribute("aria-hidden","true");
@@ -510,6 +547,7 @@ function card(x,nm,c,total){
   const seats=el("span","fact");seats.append(dots,el("span",null,`${o.seats} seat${o.seats>1?"s":""}`));
   const walkT=f.wmin<=60?`${f.wmin} min on foot`:`${fmtDist(f.d)} to pickup`;
   facts.append(fact(I.walk,walkT),seats);facts.setAttribute("aria-hidden","true");
+  if(pl&&CARD_LINE)facts.append(fact(I.cash,pl));
   if(mode===PERSONAL)facts.append(fact(I.cash,`Reach the pickup: ${x.ac.label}`+(x.ac.extra>0?` · Total ${money(x.cost,2)}`:"")));
   const ns=nm.get(id)||[];
   const top=["R12","R11","R13","R9","R10"].find(k=>ns.some(n=>n[0]===k));     // one tag on the card; all notes are under "Why"
@@ -522,7 +560,8 @@ function card(x,nm,c,total){
   det.append(el("summary",null,"Why this position?"),el("p","why",`Position ${x.pub+1} of ${total}.`),el("p","why",plainWhy(row.get("rationale").value)));
   for(const [ru,la] of ns)det.append(el("p","why",LAB?`${ru}: ${la}.`:`For you: ${la}.`));
   const trip=el("p","why");trip.append(el("span",null,`${nf(f.D)} km · about ${hm(f.dur)}.`));
-  if(isJP()&&board>0)trip.append(" ",el("span",null,`Whole trip ${money(o.price_per_km*R().km,2)}.`));
+  if(isJP()&&board>0)trip.append(" ",el("span",null,`Whole trip ${money(fare({c:2*o.price_per_km,a:0,b:R().km,others:simOthers(o,R())}).price,2)}.`));
+  if(pl&&!CARD_LINE)trip.append(" ",el("span",null,pl+"."));
   det.append(trip);
   
   det.append(bars);
@@ -536,7 +575,7 @@ function card(x,nm,c,total){
   const top2=el("div","frow2");top2.append(det,b);
   foot.append(top2,g);
   const sr=el("p","sr");sr.append(el("span",null,`Ride ${no}.`)," ",el("span",null,f.left<0?"Already left.":f.day==="Tomorrow"?"Tomorrow.":""),
-    " ",el("span",null,`Departure ${hhmm(f.when)}, arrival ${hhmm(f.arr)}, ${money(f.price,2)}${isJP()?" for your stretch":""}, ${walkT}, ${o.seats} free seat${o.seats>1?"s":""}.`));
+    " ",el("span",null,`Departure ${hhmm(f.when)}, arrival ${hhmm(f.arr)}, ${money(f.price,2)}${isJP()?" for your stretch":""}${pl?" ("+pl.toLowerCase()+")":""}, ${walkT}, ${o.seats} free seat${o.seats>1?"s":""}.`));
   if(top)sr.append(" ",el("span",null,TAG[top][0]),".");
   a.append(sr,rk,h,facts,foot);
   return a;
@@ -749,7 +788,7 @@ if(!store.get("cc_welcome"))welcome(true);
 nav();
 setCity(/^pt/i.test(document.documentElement.lang)?0:2);
 render();
-window.__test={CITIES,DATA,ROUTES,CAR_KM,sim,run,server,local,setCity,render};
+window.__test={CITIES,DATA,ROUTES,CAR_KM,CAR_SEATS,WALK_SHARE,DETOUR_MIN,sim,boarded,fare,quote,simOthers,simDetour,run,server,local,setCity,render};
 </script>
 <script>(function(){const s=document.getElementById("langSel");if(!s)return;const q=new URLSearchParams(location.search).get("lang");let st=null;try{st=localStorage.getItem("lang")}catch(e){}
 s.value=(q||st||navigator.language||"en").toLowerCase().startsWith("pt")?"pt":"en";

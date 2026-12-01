@@ -144,7 +144,7 @@ const P=[
 [/^List updated, (\d+) rides$/,"Lista atualizada, $1 caronas"],
 [/^(\d+) rides? hidden: pickup more than (.+) away\.$/,(m,n,d)=>n==="1"?`1 carona escondida: embarque a mais de ${d} a pé.`:`${n} caronas escondidas: embarque a mais de ${d} a pé.`],
 [/^No ride with pickup within (.+)\.$/,"Nenhuma carona com embarque a até $1 a pé."],
-[/^Tip: walk about (\d+) min to (.+) and pay about (.+) less\.$/,"Dica: ande uns $1 min até $2 e pague cerca de $3 a menos."],
+[/^Walk (\d+) min to (.+): (.+) less\.$/,"Ande $1 min até $2: $3 a menos."],
 [/^Board at (.+)$/,"Embarcar em $1"],
 [/^Price: (.+) km × (.+) per km\. The driver gets it all\.$/,"Preço: $1 km × $2 por km. O motorista recebe tudo."],
 [/^Car cost used here: (.+) per km\.$/,"Custo do carro usado aqui: $1 por km."],

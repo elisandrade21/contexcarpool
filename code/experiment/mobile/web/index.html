@@ -332,16 +332,7 @@ nav button{white-space:normal}
     <div id="fareBox" class="hint" hidden>Ride-hailing fare to the pickup:
       <label>base <input id="fBase" inputmode="decimal" size="4" placeholder="0"></label> <label>+ per km <input id="fKm" inputmode="decimal" size="4" placeholder="0"></label></div>
     <div class="tip" id="tip" hidden><p id="tipT"></p><button class="action" id="tipGo"></button></div>
-    <details class="how" id="how"><summary>How the price is calculated</summary>
-      <ul>
-        <li>You pay only for the km of your stretch: km × price per km.</li>
-        <li>The price per km is part of the car's cost (fuel and wear). It never exceeds half: the driver pays a share too.</li>
-        <li>Walking costs nothing. Boarding further along the route makes your stretch shorter and cheaper, and the driver does not leave the route.</li>
-        <li>The price does not go up at busy times.</li>
-        <li>No app fee: the driver gets the full amount. The seat left free on the rest of the route can take someone else.</li>
-        <li>After the trip, GPS on both phones checks the km (lab test, up to 5% difference).</li>
-      </ul>
-      <p class="hint"><span class="badge">Simulated</span> <span id="howCar"></span></p></details>
+    
     <div class="wnote" id="wnote" hidden><p id="wnoteT"></p><button class="action ghost" id="wAll">Show all rides</button></div>
     <ul id="list"></ul></section>
   <section class="tab" id="t-map" hidden aria-labelledby="h-map"><h2 class="sr" id="h-map">Map</h2>
@@ -533,7 +524,7 @@ function card(x,nm,c,total){
   const trip=el("p","why");trip.append(el("span",null,`${nf(f.D)} km · about ${hm(f.dur)}.`));
   if(isJP()&&board>0)trip.append(" ",el("span",null,`Whole trip ${money(o.price_per_km*R().km,2)}.`));
   det.append(trip);
-  if(isJP())det.append(el("p","why",`Price: ${nf(f.D)} km × ${money(+o.price_per_km,+(+o.price_per_km).toFixed(2)===+o.price_per_km?2:R().dp)} per km. The driver gets it all.`));
+  
   det.append(bars);
   if(LAB)det.append(el("p","prov",`Rules applied: ${rules.join(", ")}. Read from the provenance records on this phone.`));
   const b=el("button","cmp",sel.includes(id)?"Comparing":"Compare");b.setAttribute("aria-pressed",String(sel.includes(id)));
@@ -589,8 +580,8 @@ function render(){
   $("wnote").hidden=rows.length===all;
   if(rows.length<all)$("wnoteT").textContent=rows.length?`${all-rows.length} ride${all-rows.length>1?"s":""} hidden: pickup more than ${WALK[walk][0]} away.`:`No ride with pickup within ${WALK[walk][0]}.`;
   const bs=bestStop(c);$("tip").hidden=!bs;
-  if(bs){$("tipT").textContent=`Tip: walk about ${bs.w} min to ${bs.name} and pay about ${money(bs.save,2)} less.`;$("tipGo").textContent=`Board at ${bs.name}`;$("tipGo").onclick=()=>{board=bs.k;setCity(city);render();updated();$("board").focus();};}
-  $("how").hidden=!isJP();$("howCar").textContent=`Car cost used here: ${money(CAR_KM,2)} per km.`;
+  if(bs){$("tipT").textContent=`Walk ${bs.w} min to ${bs.name}: ${money(bs.save,2)} less.`;$("tipGo").textContent=`Board at ${bs.name}`;$("tipGo").onclick=()=>{board=bs.k;setCity(city);render();updated();$("board").focus();};}
+  
   rows.forEach((x,i)=>x.no=i+1);
   view={rows,c,nm,r};
   $("list").replaceChildren(...rows.map(x=>{const a=card(x,nm,c,all);a.dataset.id=local(x.row);

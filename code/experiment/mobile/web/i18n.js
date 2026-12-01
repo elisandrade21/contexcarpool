@@ -50,6 +50,15 @@ const E={"Stop":"Parar",
 "Route":"Trajeto",
 "How far you walk":"Quanto aceita andar",
 "Any distance":"Tanto faz",
+"Any time":"Tanto faz",
+"Arrive by":"Chegar até",
+"More options":"Mais opções",
+"How many people":"Quantas pessoas",
+"Tonight, 20:00":"Noite, 20:00",
+"Night":"Noite",
+"Arrives first":"Chega primeiro",
+"Arrives late":"Chega tarde",
+"Lit pickup":"Ponto iluminado",
 "Show all rides":"Ver todas as caronas",
 "Rome":"Roma",
 "Lisbon":"Lisboa",
@@ -115,12 +124,13 @@ const E={"Stop":"Parar",
 "Matches":"Confere",
 "Does not match":"Não confere",
 "Loading the engine...":"Carregando..."};
-const NOTE={"the pickup point is within walking distance":"o ponto de embarque fica perto, dá para ir a pé","the pickup point is far from you":"o ponto de embarque fica longe de você","it leaves within the hour":"sai em até 1 hora","you cannot reach the pickup on foot before it leaves":"a pé você não chega ao embarque antes da saída","you can reach the pickup in time by taxi or ride-hailing":"dá tempo de chegar ao embarque de táxi ou carro de aplicativo","reachable in time only by car":"só dá tempo de carro"};
+const NOTE={"the pickup point is within walking distance":"o ponto de embarque fica perto, dá para ir a pé","the pickup point is far from you":"o ponto de embarque fica longe de você","it leaves within the hour":"sai em até 1 hora","you cannot reach the pickup on foot before it leaves":"a pé você não chega ao embarque antes da saída","you can reach the pickup in time by taxi or ride-hailing":"dá tempo de chegar ao embarque de táxi ou carro de aplicativo","reachable in time only by car":"só dá tempo de carro","it arrives after your deadline":"chega depois do horário que você pediu","the pickup point is lit (simulated)":"o ponto de embarque é iluminado (simulado)","the pickup point is lit":"o ponto de embarque é iluminado","long walk to the pickup after dark":"caminhada longa até o embarque à noite","not enough free seats for your group":"não há lugares para o seu grupo","the pickup is farther than you accept to walk":"o embarque fica mais longe do que você aceita andar"};
 const COMF={"very comfortable":"muito confortável","comfortable":"confortável","bearable":"aceitável","uncomfortable":"desconfortável"};
 const PR={"among the cheapest":"entre os mais baratos","below average":"abaixo da média","above average":"acima da média","among the most expensive":"entre os mais caros"};
 const TRD={"among the cheapest quarter of the search and books instantly":"está entre as 25% mais baratas e tem reserva instantânea","among the cheapest quarter of the search but requires driver approval":"está entre as 25% mais baratas, mas precisa da aprovação do motorista","books instantly but is among the most expensive quarter of the search":"tem reserva instantânea, mas está entre as 25% mais caras","requires driver approval and is among the most expensive quarter of the search":"precisa da aprovação do motorista e está entre as 25% mais caras"};
 const seats=n=>n+(n==="1"?" lugar":" lugares");
 const walkPt=w=>w.replace(/^(\d+) min on foot$/,"$1 min a pé").replace(/^(.+) to pickup$/,"$1 até o embarque");
+const hid=w=>w.split("; ").map(x=>x.replace(/^pickup more than (.+) away$/,"embarque a mais de $1 a pé").replace(/^after dark, pickup more than (.+) away$/,"à noite, embarque a mais de $1 a pé").replace(/^fewer than (\d+) seats$/,"menos de $1 lugares")).join("; ");
 const P=[
 [/^From (.+)$/,(m,c)=>"Saindo de "+(CITY[c]||c)],[/^for (\d+) km$/,"por $1 km"],
 [/^Shared with (\d+) riders?(\.?)$/,(m,n,d)=>(n==="1"?"Dividido com 1 pessoa":`Dividido com ${n} pessoas`)+d],[/^Driver detours (.+) km(\.?)$/,"Motorista desvia $1 km$2"],
@@ -130,14 +140,15 @@ const P=[
 [/^Position (\d+) of (\d+)\.$/,"Posição $1 de $2."],
 [/^For you: (.+)\.$/,(m,t)=>`Para você: ${NOTE[t]||t}.`],
 [/^Comfort: (very comfortable|comfortable|bearable|uncomfortable)\. Price per km: (among the cheapest|below average|above average|among the most expensive)\. Booking: (instant|driver approves)\.$/,(m,c,p,b)=>`Conforto: ${COMF[c]}. Preço por km: ${PR[p]}. Reserva: ${b==="instant"?"na hora":"o motorista aprova"}.`],
-[/^Departure (\S+), arrival (\S+), (.+), (\d+ min on foot|[^,]+(?:,\d)? k?m to pickup), (\d+) free seats?\.$/,(m,d,a,p,w,n)=>`Saída ${d}, chegada ${a}, ${p.replace(" for your stretch"," pelo seu trecho").replace(/\(shared with (\d+) riders?\)/,(x,k)=>k==="1"?"(dividido com 1 pessoa)":`(dividido com ${k} pessoas)`).replace(/\(driver detours (.+) km\)/,"(motorista desvia $1 km)")}, ${walkPt(w)}, ${seats(n)} ${n==="1"?"livre":"livres"}.`],
+[/^Departure (\S+), arrival (\S+), (.+), (\d+ min on foot|[^,]+(?:,\d)? k?m to pickup), (\d+) free seats?\.$/,(m,d,a,p,w,n)=>`Saída ${d}, chegada ${a}, ${p.replace(" for your stretch"," pelo seu trecho").replace(/ for (\d+) people/," para $1 pessoas").replace(/\(shared with (\d+) riders?\)/,(x,k)=>k==="1"?"(dividido com 1 pessoa)":`(dividido com ${k} pessoas)`).replace(/\(driver detours (.+) km\)/,"(motorista desvia $1 km)")}, ${walkPt(w)}, ${seats(n)} ${n==="1"?"livre":"livres"}.`],
 [/^(\d+) min on foot$/,"$1 min a pé"],[/^(.+ k?m) to pickup$/,"$1 até o embarque"],
 [/^(\d+) seats?$/,(m,n)=>seats(n)],
 [/^leaves in (.+)$/,"sai em $1"],
 [/^(.+) km · about (.+)\.$/,"$1 km · cerca de $2."],[/^Whole trip (.+)\.$/,"Viagem inteira $1."],
 [/^List updated, (\d+) rides$/,"Lista atualizada, $1 caronas"],
-[/^(\d+) rides? hidden: pickup more than (.+) away\.$/,(m,n,d)=>n==="1"?`1 carona escondida: embarque a mais de ${d} a pé.`:`${n} caronas escondidas: embarque a mais de ${d} a pé.`],
-[/^No ride with pickup within (.+)\.$/,"Nenhuma carona com embarque a até $1 a pé."],
+[/^(\d+) rides? hidden: (.+)\.$/,(m,n,w)=>(n==="1"?"1 carona escondida: ":`${n} caronas escondidas: `)+hid(w)+"."],
+[/^No ride: (.+)\.$/,(m,w)=>"Nenhuma carona: "+hid(w)+"."],
+[/^(\d+) passengers$/,"$1 passageiros"],
 [/^Walk (\d+) min to (.+): (.+) less\.$/,"Ande $1 min até $2: $3 a menos."],
 [/^Board at (.+)$/,"Embarcar em $1"],
 [/^Ranked on this phone in (\d+) ms\. Your position stayed here\.$/,"Lista organizada neste celular em $1 ms. Sua posição ficou aqui."],

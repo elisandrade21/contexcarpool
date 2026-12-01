@@ -310,6 +310,12 @@ nav button{white-space:normal}
 .brand select.lang{border:1.5px solid var(--ctl)}
 .brand{flex-wrap:wrap;gap:8px}.brand .help{flex:none;padding:0 14px}.brand select.lang{margin-left:0}
 .pick.inline{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px}.pick.inline>span{margin:0 0 0 2px;flex:none}.pick.inline select{flex:1 1 9rem;width:auto;min-width:0}
+/* ---- v3 PREVIEW: arrive by, night pickup, group, "More options" ---- */
+.more{grid-column:1/-1;display:block;font-size:1rem;min-width:0}
+.more summary{color:var(--brand-t);font-weight:600;min-height:48px}
+.picks.in{margin:2px 0 6px}
+.meta .fact{gap:4px}
+.wnote:has(.action[hidden]) p{margin:0}
 </style>
 </head>
 <body>
@@ -320,9 +326,13 @@ nav button{white-space:normal}
   <div class="picks">
     <label class="pick wide"><span>Route</span><select id="city"></select></label>
     <label class="pick" id="boardBox"><span>Where you board</span><select id="board"></select></label>
-    <label class="pick"><span>When you leave</span><select id="clock"></select></label>
-    <label class="pick"><span>Where you are</span><select id="pos"></select></label>
     <label class="pick"><span>How far you walk</span><select id="walk"></select></label>
+    <label class="pick"><span>When you leave</span><select id="clock"></select></label>
+    <label class="pick"><span>Arrive by</span><select id="due"></select></label>
+    <details class="more" id="more"><summary>More options</summary><div class="picks in">
+      <label class="pick"><span>How many people</span><select id="party"></select></label>
+      <label class="pick"><span>Where you are</span><select id="pos"></select></label>
+    </div></details>
     <label class="pick wide inline"><span>Sort by</span><select id="order"></select></label>
   </div>
 </div></header>
@@ -388,7 +398,7 @@ const t0 = performance.now();
 await init();
 const wasmMs = performance.now() - t0;
 const get = async f => (await fetch("files/" + f, {cache: "no-cache"})).text();   // rules may change: always revalidate
-const [TBOX, RULES, CTX, COST, RAT, NOTES, PERS, SETTLE, CQ8] = await Promise.all(["ridesharing.ttl","rules.ru","rules_context.ru","cost_percentiles.rq","rationale.rq","cq6_context_notes.rq","cq7_personal_view.rq","rules_settlement.ru","cq8_settlement.rq"].map(get));
+const [TBOX, RULES, CTX, COST, RAT, NOTES, PERS, SETTLE, CQ8, CTX3, CQ9] = await Promise.all(["ridesharing.ttl","rules.ru","rules_context.ru","cost_percentiles.rq","rationale.rq","cq6_context_notes.rq","cq7_personal_view.rq","rules_settlement.ru","cq8_settlement.rq","rules_context_v3.ru","cq9_context_v3.rq"].map(get));   // last two: v3 PREVIEW, not part of the paper
 const DATA = await (await fetch("searches.json", {cache: "no-cache"})).json();
 const WM="http://example.org/ridesharing#",XSD="http://www.w3.org/2001/XMLSchema#",SCH="https://schema.org/";
 const dec=v=>`"${v}"^^<${XSD}decimal>`, int=v=>`"${v}"^^<${XSD}integer>`;
@@ -423,8 +433,17 @@ function run(s,c){
   const notes=st.query(NOTES);
   const end=performance.now();
   const pers=st.query(PERS);                          // personal view (CQ7), not timed
-  return {rows,notes,pers,ms:end-start,total:end-begin};
+  return {rows,notes,pers,ms:end-start,total:end-begin,st};
 }
+// v3 PREVIEW (not part of the paper). Runs AFTER the published rules and queries, on the same store, so the grades, the public order,
+// CQ6, CQ7 and the Check tab are exactly what they were. It adds the preview facts and the declared preview rules
+// (rules_context_v3.ru: R16 deadline, R17 long walk after dark, R18 lit pickup, R22 group seats, R23 walk limit) and reads the remarks (CQ9).
+// p = {arr: id -> arrival minute, mod: id -> local departure minute of day, lit: id -> bool (SIMULATED), due, lim, party} (undefined = not chosen: the rule cannot fire).
+function runV3(st,s,p){const t=performance.now();let x="";
+  for(const o of s.offers){x+=`<${WM}${o.id}> <${WM}hasArrivalMinute> ${int(p.arr(o))} ; <${WM}hasDepartureMinuteOfDay> ${int(p.mod(o))} .\n`;if(p.lit(o))x+=`<${WM}${o.id}-pickup> <${WM}isLit> true .\n`;}
+  const d=[];if(p.due!=null)d.push(`<${WM}hasDeadlineMinute> ${int(p.due)}`);if(p.lim!=null)d.push(`<${WM}hasWalkLimitMetre> ${dec(p.lim)}`);if(p.party>1)d.push(`<${WM}hasPartySize> ${int(p.party)}`);
+  if(d.length)x+=`<${WM}device> ${d.join(" ; ")} .\n`;
+  st.load(x,{format:"text/turtle"});st.update(CTX3);const notes=st.query(CQ9);return {notes,ms:performance.now()-t};}
 const CITIES=[["Recife → João Pessoa","Brazil"],["Boa Viagem → Cidade Universitária","RecifeCity"],["Paris","real_paris"],["Lyon","real_lyon"],["Rome","Italy"],["Lisbon","Portugal"],["Kyiv","Ukraine"]];
 const LOC={Brazil:"pt-BR",France:"fr-FR",Italy:"it-IT",Portugal:"pt-PT",Ukraine:"uk-UA"};
 const money=(v,d=2)=>new Intl.NumberFormat(LOC[S.market]||"en",{style:"currency",currency:S.currency,currencyDisplay:"narrowSymbol",minimumFractionDigits:d,maximumFractionDigits:d}).format(v);
@@ -445,7 +464,7 @@ let city=0,S,base,byId,board=0;
 //  CAR_SEATS   passenger seats of every simulated car; seats taken = CAR_SEATS - free seats of the offer.
 //  WALK_SHARE  share of the avoided detour cost that goes to the passenger (0.5; the driver keeps the other half as time and km not driven).
 //  DETOUR_MIN  longest detour a driver makes, in minutes at the route speed (5 min); also the most a walk can "avoid".
-const CAR_KM=0.70,CAR_SEATS=4,WALK_SHARE=0.5,DETOUR_MIN=5,CARD_LINE=true;
+const CAR_KM=0.70,CAR_SEATS=4,WALK_SHARE=0.5,DETOUR_MIN=5,CARD_LINE=false;   // v3: the short price line lives under "Why this position?"
 /*FARE-BEGIN (pure function, also loaded by /home/user/app_v2_testes/preco_justo.js)*/
 // t = {c: car cost per km, a,b: km where the passenger gets on and off, others: [[a,b],...] stretches of the other passengers,
 //      det: km the driver leaves the route for this passenger, walk: km the passenger walks to the pickup,
@@ -483,35 +502,51 @@ function simOthers(o,r){const N=[0,...r.stops.slice(1).map(s=>s[1]),r.km],P=[];f
 function simDetour(o,r,k){if(hash(o.id+"d")%3)return 0;const B=DATA.demo.Brazil.context,A=r.stops[k][2]||r.at||[B.lat,B.lon];
   return Math.min(distM(o,{lat:A[0],lon:A[1],cos:Math.cos(A[0]*Math.PI/180)})/1000,r.kmh*DETOUR_MIN/60);}
 // Price of offer o for a passenger at c who boards at point k of route r (o must be the offer as boarded at k).
-const quote=(o,c,r,k)=>fare({c:2*o.price_per_km,a:r.stops[k][1],b:r.km,others:simOthers(o,r),det:simDetour(o,r,k),walk:distM(o,c)/1000,share:WALK_SHARE,dmax:r.kmh*DETOUR_MIN/60});
+// v3 PREVIEW, group of n people boarding together: they count as n people on board on the same stretch (rule 2.1), and the one detour
+// and the one walking discount are split among them (our own derivation). price = what the group pays, pp = per person. n=1: as in v2.
+function quote(o,c,r,k,n=party){const a=r.stops[k][1],b=r.km,mates=Array.from({length:n-1},()=>[a,b]);
+  const q=fare({c:2*o.price_per_km,a,b,others:[...simOthers(o,r),...mates],det:simDetour(o,r,k),walk:distM(o,c)/1000,share:WALK_SHARE,dmax:r.kmh*DETOUR_MIN/60});
+  if(n<2)return {...q,pp:q.price,n};
+  const pp=Math.min(q.solo,Math.max(0,q.base+(q.det-q.off)/n));return {...q,pp,price:pp*n,n,withN:q.withN-(n-1)};}
+// SIMULATED flag "lit pickup point" (2 offers in 5, hash of the offer id). In a real service the platform would publish it with the
+// offers (e.g. from OpenStreetMap lit=yes); the phone never asks an external service.
+const simLit=o=>hash(o.id+"lit")%5<2;
 function setCity(i){city=i;const r=R();if(!r||board>=r.stops.length)board=0;S=r?boarded(sim(CITIES[i][1]),board,r):DATA.demo[CITIES[i][1]];base=S.context;byId=new Map(S.offers.map(o=>[o.id,o]));sel=[];chosen=null;
   $("title").textContent=r?r.name:`From ${CITIES[i][0]}`;
   $("boardBox").hidden=!r;
   if(map){map.closePopup();map.fitBounds(S.offers.map(o=>[o.plat,o.plon]),{padding:[24,24]});}}
 const POS=[["Here",0,0],["1.5 km north",1500,0],["4 km west",0,-4000]];
-const CLOCK=[["Now",0],["In 2 hours",120],["In 5 hours",300]];
+const CLOCK=[["Now",0],["In 2 hours",120],["In 5 hours",300],["Tonight, 20:00",0,20]];   // last one: SIMULATED clock set to 20:00 (v3 preview, shows the night rules)
+const PARTY=["1","2","3"];
+const DUE_H=[null,2,4,6];   // "Arrive by": no deadline, or the next full hour plus 2, 4, 6 hours
 const WALK=[["Any distance",Infinity],["500 m",500],["1 km",1000],["3 km",3000],["5 km",5000]];
-const TAG={R9:["Walkable","teal"],R10:["Far pickup","slate"],R11:["Leaves soon","amber"],R12:["Too late on foot","red"],R13:["Only by car","amber"]};
-const realNow=new Date();
+const TAG={R16:["Arrives late","amber"],R18:["Lit pickup","teal"],R9:["Walkable","teal"],R10:["Far pickup","slate"],R11:["Leaves soon","amber"],R12:["Too late on foot","red"],R13:["Only by car","amber"]};
+// Simulated clock. ?now=HH:MM fixes it (used for the preview screenshots); otherwise it is the phone's clock.
+const realNow0=(()=>{const d=new Date(),m=/^(\d{1,2}):(\d{2})$/.exec(QS.get("now")||"");if(m)d.setHours(+m[1],+m[2],0,0);return d;})();
+const rn=()=>{const h=CLOCK[clock][2];if(h==null)return realNow0;const d=new Date(realNow0);d.setHours(h,0,0,0);return d;};
+const isNight=m=>m>=1080||m<300;   // 18:00 to 05:00, illustrative (same numbers as rules_context_v3.ru)
+let due=0,party=1;
+const dueDate=k=>{const d=new Date(simNow());d.setMinutes(0,0,0);if(d<simNow())d.setHours(d.getHours()+1);d.setHours(d.getHours()+DUE_H[k]);return d;};
 let pos=0,clock=0,walk=0,sel=[],chosen=null,last=null,view=null,tab="list",mode=0;
 // Sort options. "Recommended" is the public order (same for everyone, checkable); the others only reorder it on this phone.
-const MODES=["Recommended","Earliest","Cheapest","Closest","Total cost"],PERSONAL=4;   // "Total cost" (personal view, CQ7) only with ?lab=1
+const MODES=["Recommended","Earliest","Cheapest","Closest","Total cost","Arrives first"],PERSONAL=4,ARRIVAL=5;   // "Total cost" (personal view, CQ7) only with ?lab=1; "Arrives first" appended (v3) so PERSONAL keeps its index
+const ORDER=LAB?[0,1,5,2,3,4]:[0,1,5,2,3];
 const ctx=()=>({...base,lat:+(base.lat+POS[pos][1]/111320).toFixed(6),lon:+(base.lon+POS[pos][2]/(111320*base.cos)).toFixed(6),now:base.now+CLOCK[clock][1]});
 const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e;};
 const svg=d=>{const w=document.createElement("span");w.style.display="inline-flex";w.setAttribute("aria-hidden","true");w.innerHTML=`<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;return w;};
-const I={walk:'<circle cx="13" cy="4" r="2"/><path d="M9 21l2-6-2-3 1-5 3 1 2 3 3 1M11 15l3 2 1 4"/>',car:'<path d="M3 13l2-6h14l2 6v5H3zM3 13h18"/><circle cx="7.500" cy="17" r="1"/><circle cx="16.500" cy="17" r="1"/>',bolt:'<path d="M13 2L5 14h6l-1 8 8-12h-6z"/>',wait:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',route:'<circle cx="6" cy="18" r="2.500"/><circle cx="18" cy="6" r="2.500"/><path d="M8.500 18H14a3 3 0 000-6h-4a3 3 0 010-6h5.500"/>',cash:'<rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="12" cy="12" r="2.500"/>',star:'<path d="M12 3l2.700 5.600 6.100.800-4.500 4.300 1.100 6.100L12 16.900 6.600 19.800l1.100-6.100L3.200 9.400l6.100-.800z"/>'};
+const I={walk:'<circle cx="13" cy="4" r="2"/><path d="M9 21l2-6-2-3 1-5 3 1 2 3 3 1M11 15l3 2 1 4"/>',car:'<path d="M3 13l2-6h14l2 6v5H3zM3 13h18"/><circle cx="7.500" cy="17" r="1"/><circle cx="16.500" cy="17" r="1"/>',bolt:'<path d="M13 2L5 14h6l-1 8 8-12h-6z"/>',wait:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',moon:'<path d="M20.5 13.500A8.500 8.500 0 1110.500 3.500a6.500 6.500 0 0010 10z"/>',route:'<circle cx="6" cy="18" r="2.500"/><circle cx="18" cy="6" r="2.500"/><path d="M8.500 18H14a3 3 0 000-6h-4a3 3 0 010-6h5.500"/>',cash:'<rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="12" cy="12" r="2.500"/>',star:'<path d="M12 3l2.700 5.600 6.100.800-4.500 4.300 1.100 6.100L12 16.900 6.600 19.800l1.100-6.100L3.200 9.400l6.100-.800z"/>'};
 function distM(o,c){const dy=1.1132e5*(o.plat-c.lat),dx=1.1132e5*c.cos*(o.plon-c.lon);return Math.sqrt(dx*dx+dy*dy);}
 const fmtDist=m=>m<1000?`${Math.round(m/10)*10} m`:`${nf(m/1000,1)} km`;
 const hhmm=d=>d.toLocaleTimeString(UI,{hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
 const hm=min=>{min=Math.round(min);const h=Math.floor(min/60),m=min%60;return h?`${h} h ${String(m).padStart(2,"0")}`:`${m} min`;};
-const simNow=()=>new Date(realNow.getTime()+CLOCK[clock][1]*60000);
+const simNow=()=>new Date(rn().getTime()+CLOCK[clock][1]*60000);
 const dayKey=d=>d.getFullYear()*400+d.getMonth()*32+d.getDate();
 const dayShort=d=>d.toLocaleDateString(UI,{day:"numeric",month:"short"});
 // What a card shows about one offer, computed once (also used by the map and the comparison).
-function info(o,c){const D=+o.distance,dur=D/KMH()*60,when=new Date(realNow.getTime()+(o.dep-base.now)*60000),d=distM(o,c);
+function info(o,c){const D=+o.distance,dur=D/KMH()*60,when=new Date(rn().getTime()+(o.dep-base.now)*60000),d=distM(o,c);
   const n=simNow(),t1=new Date(n.getTime()+864e5);
   const q=isJP()?quote(o,c,R(),board):null;   // sample cities without a simulated route keep km x price per km
-  return {D,dur,when,arr:new Date(when.getTime()+dur*60000),left:o.dep-c.now,d,wmin:Math.round(d/83.33),price:q?q.price:o.price_per_km*D,q,
+  return {D,dur,when,arr:new Date(when.getTime()+dur*60000),left:o.dep-c.now,d,wmin:Math.round(d/83.33),price:q?q.price:o.price_per_km*D*party,pp:q?q.pp:o.price_per_km*D,q,
     day:dayKey(when)===dayKey(n)?null:dayKey(when)===dayKey(t1)?"Tomorrow":dayShort(when)};}
 function fact(icon,...text){const f=el("span","fact"),s=el("span");s.append(...text);f.append(svg(icon),s);return f;}
 function bar(label,v){const b=el("div","bar"),t=el("div","track"),f=el("div","fill");f.style.width=(v*10)+"%";t.append(f);t.setAttribute("aria-hidden","true");b.append(el("span","lbl",label),el("span","val",`${Number(v).toLocaleString(UI,{maximumFractionDigits:1})}/10`),t);return b;}
@@ -536,7 +571,8 @@ function card(x,nm,c,total){
   inn.append(el("span",f.left<0?"left":null,f.left<0?"Already left":`leaves in ${hm(f.left)}`));
   w.append(tm,inn);
   p.append(el("div","eur",money(f.price,2)));
-  if(isJP()&&board>0)p.append(el("div","ppk",`for ${nf(f.D)} km`));
+  if(party>1)p.append(el("div","ppk",`${party} × ${money(f.pp,2)}`));   // group: total on top, per person below, no extra words
+  else if(isJP()&&board>0)p.append(el("div","ppk",`for ${nf(f.D)} km`));
   // at most one short line about the price; the calculation itself stays behind the scenes.
   // CARD_LINE=false moves that line from the card into "Why this position?" (the list then shows the price only).
   const pl=!f.q?null:f.q.detKm>=0.05?`Driver detours ${nf(f.q.detKm,1)} km`:f.q.withN?`Shared with ${f.q.withN} rider${f.q.withN>1?"s":""}`:null;
@@ -550,7 +586,7 @@ function card(x,nm,c,total){
   if(pl&&CARD_LINE)facts.append(fact(I.cash,pl));
   if(mode===PERSONAL)facts.append(fact(I.cash,`Reach the pickup: ${x.ac.label}`+(x.ac.extra>0?` · Total ${money(x.cost,2)}`:"")));
   const ns=nm.get(id)||[];
-  const top=["R12","R11","R13","R9","R10"].find(k=>ns.some(n=>n[0]===k));     // one tag on the card; all notes are under "Why"
+  const top=["R16","R12","R11","R13","R18","R9","R10"].find(k=>ns.some(n=>n[0]===k));     // one tag on the card; all notes are under "Why"
   if(top)facts.append(el("span","tag "+TAG[top][1],TAG[top][0]));
   const bars=el("div","bars"),sc=el("div","score",nf(Number(row.get("S").value),2));sc.append(el("small",null,"grade"));
   bars.append(bar("Comfort",Number(row.get("fC").value)),bar("Price",Number(row.get("fK").value)),bar("Booking",Number(row.get("fB").value)),sc);
@@ -558,7 +594,7 @@ function card(x,nm,c,total){
   if(row.get("tradeRule"))rules.push(row.get("tradeRule").value);
   rules.push(...ns.map(n=>n[0]));
   det.append(el("summary",null,"Why this position?"),el("p","why",`Position ${x.pub+1} of ${total}.`),el("p","why",plainWhy(row.get("rationale").value)));
-  for(const [ru,la] of ns)det.append(el("p","why",LAB?`${ru}: ${la}.`:`For you: ${la}.`));
+  for(const [ru,la] of ns)det.append(el("p","why",LAB?`${ru}: ${la}.`:`For you: ${la}${ru==="R18"?" (simulated)":""}.`));
   const trip=el("p","why");trip.append(el("span",null,`${nf(f.D)} km · about ${hm(f.dur)}.`));
   if(isJP()&&board>0)trip.append(" ",el("span",null,`Whole trip ${money(fare({c:2*o.price_per_km,a:0,b:R().km,others:simOthers(o,R())}).price,2)}.`));
   if(pl&&!CARD_LINE)trip.append(" ",el("span",null,pl+"."));
@@ -575,7 +611,7 @@ function card(x,nm,c,total){
   const top2=el("div","frow2");top2.append(det,b);
   foot.append(top2,g);
   const sr=el("p","sr");sr.append(el("span",null,`Ride ${no}.`)," ",el("span",null,f.left<0?"Already left.":f.day==="Tomorrow"?"Tomorrow.":""),
-    " ",el("span",null,`Departure ${hhmm(f.when)}, arrival ${hhmm(f.arr)}, ${money(f.price,2)}${isJP()?" for your stretch":""}${pl?" ("+pl.toLowerCase()+")":""}, ${walkT}, ${o.seats} free seat${o.seats>1?"s":""}.`));
+    " ",el("span",null,`Departure ${hhmm(f.when)}, arrival ${hhmm(f.arr)}, ${money(f.price,2)}${party>1?` for ${party} people`:isJP()?" for your stretch":""}${pl&&CARD_LINE?" ("+pl.toLowerCase()+")":""}, ${walkT}, ${o.seats} free seat${o.seats>1?"s":""}.`));
   if(top)sr.append(" ",el("span",null,TAG[top][0]),".");
   a.append(sr,rk,h,facts,foot);
   return a;
@@ -593,16 +629,20 @@ function access(o,c,group){
   return {label:"cannot reach in time",extra:0};
 }
 function render(){
-  picks("order",MODES.slice(0,LAB?5:4),()=>mode,i=>mode=i);
+  picks("order",ORDER.map(i=>MODES[i]),()=>ORDER.indexOf(mode),i=>mode=ORDER[i]);
   $("fareBox").hidden=mode!==PERSONAL;
   picks("city",CITIES,()=>city,i=>{board=0;setCity(i);}); picks("board",R()?R().stops:[["-"]],()=>board,i=>{board=i;setCity(city);});
   picks("walk",WALK,()=>walk,i=>walk=i); picks("pos",POS,()=>pos,i=>pos=i); picks("clock",CLOCK,()=>clock,i=>clock=i);
-  const dt=el("span");dt.append(el("span",null,"Today"),`, ${hhmm(simNow())}`);
-  $("meta").replaceChildren(dt," · ",el("span",null,"1 passenger")," ",el("span","badge",S.source==="registry"?"Partly simulated":"Simulated"));
+  picks("due",DUE_H.map((h,k)=>h==null?"Any time":hhmm(dueDate(k))),()=>due,i=>due=i); picks("party",PARTY,()=>party-1,i=>party=i+1);
+  const dt=el("span");dt.append(el("span",null,"Today"),`, ${hhmm(simNow())}`);const sn=simNow(),night=isNight(sn.getHours()*60+sn.getMinutes());
+  $("meta").replaceChildren(dt," · ",...(night?[fact(I.moon,"Night")," · "]:[]),el("span",null,party>1?`${party} passengers`:"1 passenger")," ",el("span","badge",S.source==="registry"?"Partly simulated":"Simulated"));
   const c=ctx(), r=run(S,c); last=r;
+  // v3 preview facts and rules (after the published ones; see runV3)
+  const lim=WALK[walk][1],mod=o=>{const w=new Date(rn().getTime()+(o.dep-base.now)*60000);return w.getHours()*60+w.getMinutes();};
+  const v3=runV3(r.st,S,{arr:o=>o.dep+Math.round(+o.distance/KMH()*60),mod,lit:simLit,due:due?c.now+Math.round((dueDate(due)-simNow())/60000):null,lim:isFinite(lim)?lim:null,party});
   const hadFocus=document.activeElement&&document.activeElement.closest?[document.activeElement.closest(".offer")?.dataset.id,document.activeElement.className]:[];
   const open=new Set([...document.querySelectorAll("#list details[open]")].map(d=>d.closest(".offer")?.dataset.id));
-  const nm=new Map(); for(const n of r.notes){const k=local(n); if(!nm.has(k))nm.set(k,[]); nm.get(k).push([n.get("rule").value,n.get("label").value]);}
+  const nm=new Map(); for(const n of [...r.notes,...v3.notes]){const k=local(n); if(!nm.has(k))nm.set(k,[]); nm.get(k).push([n.get("rule").value,n.get("label").value]);}
   $("status").textContent=`Ranked on this phone in ${r.ms.toFixed(0)} ms. Your position stayed here.`;document.querySelector(".status").hidden=!LAB;
   let rows=r.rows.map((row,i)=>{const o=byId.get(local(row));return {row,pub:i,o,f:info(o,c)};});
   if(mode===1)rows.sort((a,b)=>(a.f.left<0)-(b.f.left<0)||a.o.dep-b.o.dep||a.pub-b.pub);
@@ -613,16 +653,24 @@ function render(){
     rows=rows.map(x=>{const g=grp.get(local(x.row)),ac=access(x.o,c,g);return {...x,g,ac,cost:x.f.price+ac.extra};})
              .sort((a,b)=>a.g-b.g||a.cost-b.cost||a.pub-b.pub);
   }
-  // Walk limit: display filter only. The public order, the grades and the check still use all the rides.
-  const all=rows.length,lim=WALK[walk][1];rows=rows.filter(x=>x.f.d<=lim);
+  if(mode===ARRIVAL)rows.sort((a,b)=>(a.f.left<0)-(b.f.left<0)||a.f.arr-b.f.arr||a.pub-b.pub);
+  // v3 preview, personal view on screen (the public order, the grades and the check still use all the rides, untouched):
+  //  hidden: beyond the declared walk limit (R23), long walk after dark (R17), not enough seats for the group (R22);
+  //  last:   arrives after the deadline (R16);  first, in "Recommended" and only after dark: lit pickup (R18). Ties keep the order above.
+  const has=(x,k)=>(nm.get(local(x.row))||[]).some(n=>n[0]===k);
+  const all=rows.length,hid={R23:0,R17:0,R22:0};
+  rows=rows.filter(x=>{const k=["R23","R17","R22"].find(k=>has(x,k));if(k)hid[k]++;return !k;});
+  const rankOf=x=>has(x,"R16")?2:mode===0&&night&&has(x,"R18")?0:1;   // lit first only while the simulated clock itself is after dark
+  rows=rows.map((x,i)=>[x,i]).sort((a,b)=>rankOf(a[0])-rankOf(b[0])||a[1]-b[1]).map(a=>a[0]);
   const shown=new Set(rows.map(x=>local(x.row)));sel=sel.filter(id=>shown.has(id));if(chosen&&!shown.has(chosen))chosen=null;
-  $("wnote").hidden=rows.length===all;
-  if(rows.length<all)$("wnoteT").textContent=rows.length?`${all-rows.length} ride${all-rows.length>1?"s":""} hidden: pickup more than ${WALK[walk][0]} away.`:`No ride with pickup within ${WALK[walk][0]}.`;
+  $("wnote").hidden=rows.length===all;$("wAll").hidden=!(hid.R23+hid.R17);
+  if(rows.length<all){const why=[];if(hid.R23)why.push(`pickup more than ${WALK[walk][0]} away`);if(hid.R17)why.push(`after dark, pickup more than ${fmtDist(lim/2)} away`);if(hid.R22)why.push(`fewer than ${party} seats`);
+    $("wnoteT").textContent=rows.length?`${all-rows.length} ride${all-rows.length>1?"s":""} hidden: ${why.join("; ")}.`:`No ride: ${why.join("; ")}.`;}
   const bs=bestStop(c);$("tip").hidden=!bs;
   if(bs){$("tipT").textContent=`Walk ${bs.w} min to ${bs.name}: ${money(bs.save,2)} less.`;$("tipGo").textContent=`Board at ${bs.name}`;$("tipGo").onclick=()=>{board=bs.k;setCity(city);render();updated();$("board").focus();};}
   
   rows.forEach((x,i)=>x.no=i+1);
-  view={rows,c,nm,r};
+  view={rows,c,nm,r,v3,hid};
   $("list").replaceChildren(...rows.map(x=>{const a=card(x,nm,c,all);a.dataset.id=local(x.row);
     if(open.has(a.dataset.id))a.querySelector("details").open=true;return a;}));
   if(hadFocus[0]){const li=[...$("list").children].find(a=>a.dataset.id===hadFocus[0]);const b=li&&li.querySelector("button."+(hadFocus[1]||"x").split(" ")[0]);if(b)b.focus({preventScroll:true});}   // keep keyboard / screen-reader focus on the same ride after a redraw
@@ -788,7 +836,7 @@ if(!store.get("cc_welcome"))welcome(true);
 nav();
 setCity(/^pt/i.test(document.documentElement.lang)?0:2);
 render();
-window.__test={CITIES,DATA,ROUTES,CAR_KM,CAR_SEATS,WALK_SHARE,DETOUR_MIN,sim,boarded,fare,quote,simOthers,simDetour,run,server,local,setCity,render};
+window.__test={runV3,simLit,distM,ctx,isNight,get S(){return S},get view(){return view},set:(o)=>{if('walk' in o)walk=o.walk;if('pos' in o)pos=o.pos;if('clock' in o)clock=o.clock;if('due' in o)due=o.due;if('party' in o)party=o.party;if('board' in o)board=o.board;if('mode' in o)mode=o.mode;},WALK,CITIES,DATA,ROUTES,CAR_KM,CAR_SEATS,WALK_SHARE,DETOUR_MIN,sim,boarded,fare,quote,simOthers,simDetour,run,server,local,setCity,render};
 </script>
 <script>(function(){const s=document.getElementById("langSel");if(!s)return;const q=new URLSearchParams(location.search).get("lang");let st=null;try{st=localStorage.getItem("lang")}catch(e){}
 s.value=(q||st||navigator.language||"en").toLowerCase().startsWith("pt")?"pt":"en";

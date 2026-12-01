@@ -1,4 +1,4 @@
-# CQ9 (PREVIEW, app v3; not part of the AINA paper)  Which preview context remarks (R16, R17, R18, R22, R23)
+# CQ9 (PREVIEW, app v3; not part of the AINA paper)  Which preview context remarks (R16, R17, R18, R22, R23, R24, R25)
 # apply to each offer? Read from the PROV-O records, like CQ6, and run after rules_context_v3.ru.
 PREFIX wm:   <http://example.org/ridesharing#>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
@@ -11,6 +11,6 @@ WHERE {
   ?fact prov:wasDerivedFrom ?offer ; rdf:value ?note ;
         prov:wasGeneratedBy/prov:qualifiedAssociation/prov:hadPlan ?r .
   ?r rdfs:label ?rule .
-  FILTER(?r IN (wm:R16, wm:R17, wm:R18, wm:R22, wm:R23))
+  FILTER(?r IN (wm:R16, wm:R17, wm:R18, wm:R22, wm:R23, wm:R24, wm:R25))
 }
 ORDER BY ?offer ?rule

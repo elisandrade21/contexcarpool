@@ -56,6 +56,9 @@ const E={"Stop":"Parar",
 "Arrive by":"Chegar até",
 "More options":"Mais opções",
 "How many people":"Quantas pessoas",
+"Max wait":"Espera máxima",
+"No limit":"Sem limite",
+"Reduced mobility":"Mobilidade reduzida",
 "Tonight, 20:00":"Noite, 20:00",
 "Night":"Noite",
 "Arrives first":"Chega primeiro",
@@ -128,13 +131,13 @@ const E={"Stop":"Parar",
 "Matches":"Confere",
 "Does not match":"Não confere",
 "Loading the engine...":"Carregando..."};
-const NOTE={"the pickup point is within walking distance":"o ponto de embarque fica perto, dá para ir a pé","the pickup point is far from you":"o ponto de embarque fica longe de você","it leaves within the hour":"sai em até 1 hora","you cannot reach the pickup on foot before it leaves":"a pé você não chega ao embarque antes da saída","you can reach the pickup in time by taxi or ride-hailing":"dá tempo de chegar ao embarque de táxi ou carro de aplicativo","reachable in time only by car":"só dá tempo de carro","it arrives after your deadline":"chega depois do horário que você pediu","the pickup point is lit (simulated)":"o ponto de embarque é iluminado (simulado)","the pickup point is lit":"o ponto de embarque é iluminado","long walk to the pickup after dark":"caminhada longa até o embarque à noite","not enough free seats for your group":"não há lugares para o seu grupo","the pickup is farther than you accept to walk":"o embarque fica mais longe do que você aceita andar"};
+const NOTE={"the pickup point is within walking distance":"o ponto de embarque fica perto, dá para ir a pé","the pickup point is far from you":"o ponto de embarque fica longe de você","it leaves within the hour":"sai em até 1 hora","you cannot reach the pickup on foot before it leaves":"a pé você não chega ao embarque antes da saída","you can reach the pickup in time by taxi or ride-hailing":"dá tempo de chegar ao embarque de táxi ou carro de aplicativo","reachable in time only by car":"só dá tempo de carro","it arrives after your deadline":"chega depois do horário que você pediu","the pickup point is lit (simulated)":"o ponto de embarque é iluminado (simulado)","the pickup point is lit":"o ponto de embarque é iluminado","long walk to the pickup after dark":"caminhada longa até o embarque à noite","not enough free seats for your group":"não há lugares para o seu grupo","the pickup is farther than you accept to walk":"o embarque fica mais longe do que você aceita andar","the wait at the pickup is longer than you accept":"a espera no embarque é maior do que você aceita","the walk to the pickup is too long for reduced mobility":"a caminhada até o embarque é longa demais para mobilidade reduzida"};
 const COMF={"very comfortable":"muito confortável","comfortable":"confortável","bearable":"aceitável","uncomfortable":"desconfortável"};
 const PR={"among the cheapest":"entre os mais baratos","below average":"abaixo da média","above average":"acima da média","among the most expensive":"entre os mais caros"};
 const TRD={"among the cheapest quarter of the search and books instantly":"está entre as 25% mais baratas e tem reserva instantânea","among the cheapest quarter of the search but requires driver approval":"está entre as 25% mais baratas, mas precisa da aprovação do motorista","books instantly but is among the most expensive quarter of the search":"tem reserva instantânea, mas está entre as 25% mais caras","requires driver approval and is among the most expensive quarter of the search":"precisa da aprovação do motorista e está entre as 25% mais caras"};
 const seats=n=>n+(n==="1"?" lugar":" lugares");
 const walkPt=w=>w.replace(/^(\d+) min on foot$/,"$1 min a pé").replace(/^(.+) to pickup$/,"$1 até o embarque");
-const hid=w=>w.split("; ").map(x=>x.replace(/^pickup more than (.+) away$/,"embarque a mais de $1 a pé").replace(/^after dark, pickup more than (.+) away$/,"à noite, embarque a mais de $1 a pé").replace(/^fewer than (\d+) seats$/,"menos de $1 lugares")).join("; ");
+const hid=w=>w.split("; ").map(x=>x.replace(/^pickup more than (.+) away$/,"embarque a mais de $1 a pé").replace(/^after dark, pickup more than (.+) away$/,"à noite, embarque a mais de $1 a pé").replace(/^fewer than (\d+) seats$/,"menos de $1 lugares").replace(/^wait over (.+)$/,"espera maior que $1")).join("; ");
 const P=[
 [/^From (.+)$/,(m,c)=>"Saindo de "+(CITY[c]||c)],[/^for (\d+) km$/,"por $1 km"],
 [/^Shared with (\d+) riders?(\.?)$/,(m,n,d)=>(n==="1"?"Dividido com 1 pessoa":`Dividido com ${n} pessoas`)+d],[/^Driver detours (.+) km(\.?)$/,"Motorista desvia $1 km$2"],

@@ -2,7 +2,7 @@
 # rules_context.ru (R9-R13) and rules_settlement.ru (R14-R15) only. Those files are not edited, so their
 # hashes, the counts and the timings reported in the paper stay reproducible.
 #
-# Context rules R16, R17, R18, R22 and R23 as SPARQL 1.1 Update operations, run on the passenger's device
+# Context rules R16, R17, R18, R22, R23, R24 and R25 as SPARQL 1.1 Update operations, run on the passenger's device
 # AFTER the published rules and queries. Same mould as R9-R13: they only assert wm:hasContextNote with a
 # PROV-O record and never touch the score or the public order.
 #   R16  arrives after the passenger's deadline                         -> wm:ArrivesAfterDeadline
@@ -10,10 +10,23 @@
 #   R18  leaves after dark and the pickup point is lit (public data)     -> wm:LitPickup (positive remark only)
 #   R22  fewer free seats than the size of the group                     -> wm:NotEnoughSeats
 #   R23  pickup farther than the walk limit the passenger declared       -> wm:BeyondWalkLimit
+#   R24  wait at the pickup longer than the maximum the passenger declared -> wm:WaitBeyondLimit
+#   R25  reduced mobility declared and the pickup is more than 300 m away -> wm:WalkTooLongReducedMobility
 # (R19-R21 of the plan, rain, needs and bus, are not in this preview.)
+# HARD and SOFT constraints (after Arnaoutaki et al. 2021, doi 10.3390/su13158245). The rules only assert remarks; what the screen
+# does with each remark is fixed and stated here so that it can be checked:
+#   HARD (the passenger declared a limit and the ride breaks it: the ride is impossible for this passenger and is hidden):
+#        R17, R22, R23, R24, R25.
+#   SOFT (the ride is only worse: it keeps its public position and gets a label): R16. R18 is a positive label.
+# R24: wait = minutes from the passenger's "now" to the departure, minus the minutes on foot to the pickup at 5 km/h (83.33 m/min,
+# the speed of R12). It fires when that wait is longer than the declared maximum. A ride the passenger cannot reach on foot before
+# it leaves has no wait and is left to R12. Declared walking and waiting limits: Tang et al. 2021, doi 10.1109/TITS.2019.2961170.
+# R25: 300 m is an ILLUSTRATIVE threshold, our own choice. Declared reduced-mobility profile and maximum walking distance:
+# Javadian Sabet et al. 2022, doi 10.3390/bdcc6040131; Siriaraya et al. 2020, doi 10.1109/ACCESS.2020.3011924.
 # ILLUSTRATIVE thresholds, our own choices, no published value: "after dark" is a local departure
 # between 18:00 and 05:00 (minute of day >= 1080 or < 300); the night factor is one half of the walk limit.
-# Private terms (wm:DeviceContext, stay on the phone): wm:hasDeadlineMinute, wm:hasWalkLimitMetre, wm:hasPartySize.
+# Private terms (wm:DeviceContext, stay on the phone): wm:hasDeadlineMinute, wm:hasWalkLimitMetre, wm:hasPartySize,
+# wm:hasMaxWaitMinute, wm:hasReducedMobility.
 # Public terms (offer / pickup): wm:hasArrivalMinute, wm:hasDepartureMinuteOfDay, wm:isLit.
 # In the preview wm:isLit is SIMULATED by the app (hash of the offer id); no external service is asked.
 # The terms are declared here, not in ridesharing.ttl, so that the ontology file of the paper is unchanged.
@@ -33,11 +46,17 @@ INSERT DATA {
   wm:hasDeadlineMinute       a owl:DatatypeProperty ; rdfs:domain wm:DeviceContext ; rdfs:range xsd:integer .
   wm:hasWalkLimitMetre       a owl:DatatypeProperty ; rdfs:domain wm:DeviceContext ; rdfs:range xsd:decimal .
   wm:hasPartySize            a owl:DatatypeProperty ; rdfs:domain wm:DeviceContext ; rdfs:range xsd:integer .
+  wm:hasMaxWaitMinute        a owl:DatatypeProperty ; rdfs:domain wm:DeviceContext ; rdfs:range xsd:integer .
+  wm:hasReducedMobility      a owl:DatatypeProperty ; rdfs:domain wm:DeviceContext ; rdfs:range xsd:boolean .
   wm:ArrivesAfterDeadline a owl:NamedIndividual, wm:ContextNote ; rdfs:label "it arrives after your deadline"@en .
   wm:LongWalkAfterDark    a owl:NamedIndividual, wm:ContextNote ; rdfs:label "long walk to the pickup after dark"@en .
   wm:LitPickup            a owl:NamedIndividual, wm:ContextNote ; rdfs:label "the pickup point is lit"@en .
   wm:NotEnoughSeats       a owl:NamedIndividual, wm:ContextNote ; rdfs:label "not enough free seats for your group"@en .
   wm:BeyondWalkLimit      a owl:NamedIndividual, wm:ContextNote ; rdfs:label "the pickup is farther than you accept to walk"@en .
+  wm:WaitBeyondLimit      a owl:NamedIndividual, wm:ContextNote ; rdfs:label "the wait at the pickup is longer than you accept"@en .
+  wm:WalkTooLongReducedMobility a owl:NamedIndividual, wm:ContextNote ; rdfs:label "the walk to the pickup is too long for reduced mobility"@en .
+  wm:R24 a owl:NamedIndividual, wm:Rule ; rdfs:label "R24"@en ; rdfs:comment "minutes to departure - minutes on foot to the pickup > declared maximum wait -> WaitBeyondLimit (preview, hard)"@en .
+  wm:R25 a owl:NamedIndividual, wm:Rule ; rdfs:label "R25"@en ; rdfs:comment "reduced mobility declared and pickup distance > 300 m -> WalkTooLongReducedMobility (preview, hard)"@en .
   wm:R16 a owl:NamedIndividual, wm:Rule ; rdfs:label "R16"@en ; rdfs:comment "arrival minute > deadline minute -> ArrivesAfterDeadline (preview)"@en .
   wm:R17 a owl:NamedIndividual, wm:Rule ; rdfs:label "R17"@en ; rdfs:comment "departure after dark and pickup distance > half the walk limit -> LongWalkAfterDark (preview)"@en .
   wm:R18 a owl:NamedIndividual, wm:Rule ; rdfs:label "R18"@en ; rdfs:comment "departure after dark and lit pickup -> LitPickup (preview)"@en .
@@ -135,4 +154,47 @@ WHERE {
   BIND(IRI(CONCAT(STR(?a), "-R23-firing")) AS ?f)
   BIND(IRI(CONCAT(STR(?a), "-R23-association")) AS ?q)
   BIND(IRI(CONCAT(STR(?a), "-R23-fact")) AS ?e)
+} ;
+
+# R24: the wait at the pickup is longer than the maximum the passenger declared (hard constraint)
+INSERT {
+  ?a wm:hasContextNote wm:WaitBeyondLimit .
+  ?f a wm:RuleFiring, prov:Activity ; prov:used ?a, ?c ; prov:qualifiedAssociation ?q .
+  ?q a prov:Association ; prov:agent wm:Reasoner ; prov:hadPlan wm:R24 .
+  ?e a wm:InferredFact, prov:Entity ; prov:wasGeneratedBy ?f ; prov:wasDerivedFrom ?a, ?c ; rdf:value wm:WaitBeyondLimit .
+}
+WHERE {
+  ?c a wm:DeviceContext ; schema:latitude ?lat ; schema:longitude ?lon ;
+     wm:hasCosLatitude ?cos ; wm:hasNowMinute ?now ; wm:hasMaxWaitMinute ?w .
+  ?a a wm:Travel ; wm:hasDepartureMinute ?dep ; wm:hasPickup ?p .
+  ?p schema:latitude ?plat ; schema:longitude ?plon .
+  BIND(1.1132e5 * (xsd:double(?plat) - xsd:double(?lat)) AS ?dy)
+  BIND(1.1132e5 * xsd:double(?cos) * (xsd:double(?plon) - xsd:double(?lon)) AS ?dx)
+  BIND(?dx * ?dx + ?dy * ?dy AS ?d2)
+  BIND(?dep - ?now - ?w AS ?s)
+  FILTER(?s > 0 && ?d2 < (8.333e1 * ?s) * (8.333e1 * ?s))
+  BIND(IRI(CONCAT(STR(?a), "-R24-firing")) AS ?f)
+  BIND(IRI(CONCAT(STR(?a), "-R24-association")) AS ?q)
+  BIND(IRI(CONCAT(STR(?a), "-R24-fact")) AS ?e)
+} ;
+
+# R25: reduced mobility declared and the pickup is more than 300 m away (hard constraint; 300 m is illustrative)
+INSERT {
+  ?a wm:hasContextNote wm:WalkTooLongReducedMobility .
+  ?f a wm:RuleFiring, prov:Activity ; prov:used ?a, ?c ; prov:qualifiedAssociation ?q .
+  ?q a prov:Association ; prov:agent wm:Reasoner ; prov:hadPlan wm:R25 .
+  ?e a wm:InferredFact, prov:Entity ; prov:wasGeneratedBy ?f ; prov:wasDerivedFrom ?a, ?c ; rdf:value wm:WalkTooLongReducedMobility .
+}
+WHERE {
+  ?c a wm:DeviceContext ; schema:latitude ?lat ; schema:longitude ?lon ;
+     wm:hasCosLatitude ?cos ; wm:hasReducedMobility true .
+  ?a a wm:Travel ; wm:hasPickup ?p .
+  ?p schema:latitude ?plat ; schema:longitude ?plon .
+  BIND(1.1132e5 * (xsd:double(?plat) - xsd:double(?lat)) AS ?dy)
+  BIND(1.1132e5 * xsd:double(?cos) * (xsd:double(?plon) - xsd:double(?lon)) AS ?dx)
+  BIND(?dx * ?dx + ?dy * ?dy AS ?d2)
+  FILTER(?d2 > 3.0e2 * 3.0e2)
+  BIND(IRI(CONCAT(STR(?a), "-R25-firing")) AS ?f)
+  BIND(IRI(CONCAT(STR(?a), "-R25-association")) AS ?q)
+  BIND(IRI(CONCAT(STR(?a), "-R25-fact")) AS ?e)
 }

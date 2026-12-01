@@ -343,6 +343,8 @@ nav button{white-space:normal}
       <label class="pick"><span>Arrive by</span><select id="due"></select></label>
       <label class="pick"><span>How many people</span><select id="party"></select></label>
       <label class="pick wide"><span>Where you are</span><select id="pos"></select></label>
+      <label class="pick wide inline"><span>Max wait</span><select id="wait"></select></label>
+      <div class="pick wide sw" id="rmRow"><span id="rmQ">Reduced mobility</span><button type="button" id="rmOn" role="switch" aria-checked="false" aria-labelledby="rmQ"><i aria-hidden="true"></i><span id="rmS" aria-hidden="true">No</span></button></div>
     </div></details>
   </div>
 </div></header>
@@ -447,11 +449,11 @@ function run(s,c){
 }
 // v3 PREVIEW (not part of the paper). Runs AFTER the published rules and queries, on the same store, so the grades, the public order,
 // CQ6, CQ7 and the Check tab are exactly what they were. It adds the preview facts and the declared preview rules
-// (rules_context_v3.ru: R16 deadline, R17 long walk after dark, R18 lit pickup, R22 group seats, R23 walk limit) and reads the remarks (CQ9).
-// p = {arr: id -> arrival minute, mod: id -> local departure minute of day, lit: id -> bool (SIMULATED), due, lim, party} (undefined = not chosen: the rule cannot fire).
+// (rules_context_v3.ru: R16 deadline, R17 long walk after dark, R18 lit pickup, R22 group seats, R23 walk limit, R24 longest wait, R25 reduced mobility) and reads the remarks (CQ9).
+// p = {arr: id -> arrival minute, mod: id -> local departure minute of day, lit: id -> bool (SIMULATED), due, lim, party, wait, rm} (undefined = not chosen: the rule cannot fire).
 function runV3(st,s,p){const t=performance.now();let x="";
   for(const o of s.offers){x+=`<${WM}${o.id}> <${WM}hasArrivalMinute> ${int(p.arr(o))} ; <${WM}hasDepartureMinuteOfDay> ${int(p.mod(o))} .\n`;if(p.lit(o))x+=`<${WM}${o.id}-pickup> <${WM}isLit> true .\n`;}
-  const d=[];if(p.due!=null)d.push(`<${WM}hasDeadlineMinute> ${int(p.due)}`);if(p.lim!=null)d.push(`<${WM}hasWalkLimitMetre> ${dec(p.lim)}`);if(p.party>1)d.push(`<${WM}hasPartySize> ${int(p.party)}`);
+  const d=[];if(p.due!=null)d.push(`<${WM}hasDeadlineMinute> ${int(p.due)}`);if(p.lim!=null)d.push(`<${WM}hasWalkLimitMetre> ${dec(p.lim)}`);if(p.party>1)d.push(`<${WM}hasPartySize> ${int(p.party)}`);if(p.wait!=null)d.push(`<${WM}hasMaxWaitMinute> ${int(p.wait)}`);if(p.rm)d.push(`<${WM}hasReducedMobility> true`);
   if(d.length)x+=`<${WM}device> ${d.join(" ; ")} .\n`;
   st.load(x,{format:"text/turtle"});st.update(CTX3);const notes=st.query(CQ9);return {notes,ms:performance.now()-t};}
 const CITIES=[["Recife → João Pessoa","Brazil"],["Boa Viagem → Cidade Universitária","RecifeCity"],["Paris","real_paris"],["Lyon","real_lyon"],["Rome","Italy"],["Lisbon","Portugal"],["Kyiv","Ukraine"]];
@@ -483,7 +485,7 @@ let city=0,S,base,byId,board=0;
 //              their ties and therefore their grades are exactly the ones of before. Each offer's car cost per km is twice its
 //              price per km, so a passenger alone with the driver pays exactly the offer's price per km.
 //  CAR_SEATS   passenger seats of every simulated car; seats taken = CAR_SEATS - free seats of the offer.
-//  WALK_SHARE  share of the avoided detour cost that goes to the passenger (0.5; the driver keeps the other half as time and km not driven).
+//  WALK_SHARE  share of the avoided detour cost that goes to the passenger (now 0, see below; it was 0.5).
 //  DETOUR_MIN  longest detour a driver makes, in minutes at the route speed (5 min); also the most a walk can "avoid".
 const CAR_KM=0.51,SIM_TOP=0.70,CAR_SEATS=4,WALK_SHARE=0,DETOUR_MIN=5,CARD_LINE=false;   // v3: the short price line lives under "Why this position?"
 // WALK_SHARE=0 (decisão de 01/12): o desconto de caminhada não tem apoio na literatura e sairia do bolso do motorista; quem anda paga menos só porque o trecho encurta.
@@ -497,21 +499,38 @@ function fare(t){const O=t.others||[],cuts=[...new Set([t.a,t.b,...O.flat().filt
   const det=t.c*dk,off=(t.share??0.5)*t.c*avoided,solo=t.c*(t.b-t.a),raw=Math.max(0,base+det-off);
   return {price:Math.min(solo,raw),base,det,off,solo,capped:raw>solo,detKm:dk,withN:O.filter(s=>s[0]<t.b&&s[1]>t.a).length};}
 /*FARE-END*/
+// REALISM (01/12/2026, against the 65 real rides transcribed from BlaBlaCar on 25/11/2026; everything stays SIMULATED):
+//  kmh    Recife -> Joao Pessoa at 65 km/h door to door: 120 km in about 1 h 51 (real median 1 h 50; it was 80 km/h, 1 h 30).
+//  step   announced times are multiples of 10 min, as in every real ride. The passing time at a boarding point further on is rounded
+//         to the route step too (Igarassu 28 -> 30 min, Goiana 58 -> 60 min after Recife; real median at Goiana: 60 min). City route: 5 min.
+//  slots  intercity departures follow the clock, not the moment the app is opened: SLOTS below (2 before 04:00, 12 from 04:00 to
+//         07:59, 6 during the day and evening). Each offer keeps the same time of day for ever (hash of its id); it is shown at its
+//         next occurrence after the simulated clock. The city route keeps its spread over the next hours, rounded up to 10 min.
+//  coast  city route only: ESTIMATED longitude of the Boa Viagem shoreline at a latitude (straight line through the beach front at
+//         Praca de Boa Viagem and at Pina, from memory: map services could not be reached from the build machine). A simulated pickup
+//         less than 350 m inland (sea, sand, beach avenue) is moved west to 350-550 m inland, the side of Av. Conselheiro Aguiar and
+//         Av. Domingos Ferreira. To be confirmed on a real map before any publication.
+const SLOTS=[150,210,240,270,300,300,320,330,360,360,370,390,420,460,540,690,870,990,1080,1230];   // minutes of the day
+const stopMin=(r,k)=>Math.round(r.stops[k][1]/r.kmh*60/r.step)*r.step;   // minutes from the start of the route to boarding point k
 const ROUTES={
-  Brazil:{name:"Recife → João Pessoa",km:120,kmh:80,lo:0.22,hi:0.34,K:0.35,t:1,dp:4,walk:false,at:null,
+  Brazil:{name:"Recife → João Pessoa",km:120,kmh:65,step:10,slots:true,lo:0.22,hi:0.34,K:0.35,t:1,dp:4,walk:false,at:null,
     stops:[["Recife",0,null],["Igarassu",30,[-7.8342,-34.9064]],["Goiana",63,[-7.5606,-35.0025]]]},
-  RecifeCity:{name:"Boa Viagem → Cidade Universitária",km:15,kmh:30,lo:0.25,hi:0.35,K:0.12,t:0.5,dp:2,walk:true,at:[-8.1120,-34.8950],
+  RecifeCity:{name:"Boa Viagem → Cidade Universitária",km:15,kmh:30,step:5,lo:0.25,hi:0.35,K:0.12,t:0.5,dp:2,walk:true,at:[-8.1120,-34.8950],coast:lat=>-34.8995+(lat+8.1317)*0.456,
     stops:[["Boa Viagem",0,null],["Imbiribeira",2,[-8.1130,-34.9120]],["Afogados",5,[-8.0770,-34.9080]]]}};
 const R=()=>ROUTES[CITIES[city][1]]||null, KMH=()=>R()?R().kmh:80;
 const SIM={};
-function sim(key){if(SIM[key])return SIM[key];const r=ROUTES[key],B=DATA.demo.Brazil,ps=B.offers.map(o=>+o.price_per_km).sort((a,b)=>a-b);
+function sim(key){const n0=rn(),ck=key+"@"+n0.getTime();if(SIM[ck])return SIM[ck];const r=ROUTES[key],B=DATA.demo.Brazil,ps=B.offers.map(o=>+o.price_per_km).sort((a,b)=>a-b);
+  const turn=B.offers.map(o=>o.id).sort((a,b)=>hash(a+"t")-hash(b+"t")||(a<b?-1:1));   // which offer gets which slot: fixed
+  const until=m=>{const t=new Date(n0);t.setHours(0,m,0,0);if(t<=n0)t.setDate(t.getDate()+1);return Math.round((t-n0)/60000);};   // minutes from the simulated clock to the next HH:MM
+  const up10=k=>k+(10-(n0.getMinutes()+k)%10)%10;   // next clock time that is a multiple of 10 min
+  const land=(lat,lon,id)=>{if(!r.coast)return lon;const m=1.1132e5*Math.cos(lat*Math.PI/180),sh=r.coast(lat);return (sh-lon)*m<350?sh-(350+hash(id+"land")%200)/m:lon;};
   const lo=ps[0],hi=ps[ps.length-1],c0=B.context,K=r.K;   // simulated pickups moved closer so the walking times look realistic
   const lat=r.at?r.at[0]:c0.lat,lon=r.at?r.at[1]:c0.lon,ctx=r.at?{...c0,lat,lon,cos:+Math.cos(lat*Math.PI/180).toFixed(6)}:c0;
-  return SIM[key]={...B,context:ctx,offers:B.offers.map(o=>({...o,plat:+(lat+(o.plat-c0.lat)*K).toFixed(6),plon:+(lon+(o.plon-c0.lon)*K).toFixed(6),distance:String(r.km),
-    dep:c0.now+Math.round((o.dep-c0.now)*r.t),price_per_km:(+Math.min(SIM_TOP/2,r.lo+(r.hi-r.lo)*((+o.price_per_km-lo)/((hi-lo)||1))).toFixed(r.dp)*CAR_KM/SIM_TOP).toFixed(5)}))};}
+  return SIM[ck]={...B,context:ctx,offers:B.offers.map(o=>({...o,plat:+(lat+(o.plat-c0.lat)*K).toFixed(6),plon:+land(lat+(o.plat-c0.lat)*K,lon+(o.plon-c0.lon)*K,o.id).toFixed(6),distance:String(r.km),
+    dep:c0.now+(r.slots?until(SLOTS[turn.indexOf(o.id)]):up10(Math.round((o.dep-c0.now)*r.t))),price_per_km:(+Math.min(SIM_TOP/2,r.lo+(r.hi-r.lo)*((+o.price_per_km-lo)/((hi-lo)||1))).toFixed(r.dp)*CAR_KM/SIM_TOP).toFixed(5)}))};}
 function boarded(J,k,r){const b=r.stops[k];if(!b[2])return J;const c0=J.context,lat=b[2][0],lon=b[2][1];
   const ctx=r.walk?c0:{...c0,lat,lon,cos:+Math.cos(lat*Math.PI/180).toFixed(6)};
-  return {...J,context:ctx,offers:J.offers.map(o=>({...o,distance:String(r.km-b[1]),dep:o.dep+Math.round(b[1]/r.kmh*60),
+  return {...J,context:ctx,offers:J.offers.map(o=>({...o,distance:String(r.km-b[1]),dep:o.dep+stopMin(r,k),
     plat:+(lat+(o.plat-c0.lat)).toFixed(6),plon:+(lon+(o.plon-c0.lon)).toFixed(6)}))};}
 const isJP=()=>!!R();
 // SIMULATED occupancy and detour (the synthetic search has neither). Both are fixed functions of data the offer already has:
@@ -533,7 +552,8 @@ function quote(o,c,r,k,n=party){const a=r.stops[k][1],b=r.km,mates=Array.from({l
 // SIMULATED flag "lit pickup point" (2 offers in 5, hash of the offer id). In a real service the platform would publish it with the
 // offers (e.g. from OpenStreetMap lit=yes); the phone never asks an external service.
 const simLit=o=>hash(o.id+"lit")%5<2;
-function setCity(i){city=i;const r=R();if(!r||board>=r.stops.length)board=0;S=r?boarded(sim(CITIES[i][1]),board,r):DATA.demo[CITIES[i][1]];base=S.context;byId=new Map(S.offers.map(o=>[o.id,o]));sel=[];chosen=null;
+const reload=()=>{const r=R();S=r?boarded(sim(CITIES[city][1]),board,r):DATA.demo[CITIES[city][1]];base=S.context;byId=new Map(S.offers.map(o=>[o.id,o]));};   // the simulated departures follow the simulated clock
+function setCity(i){city=i;const r=R();if(!r||board>=r.stops.length)board=0;reload();sel=[];chosen=null;
   $("title").textContent=r?r.name:`From ${CITIES[i][0]}`;
   $("boardBox").hidden=!r;
   if(map){map.closePopup();map.fitBounds(S.offers.map(o=>[o.plat,o.plon]),{padding:[24,24]});}}
@@ -545,13 +565,30 @@ const DUE_H=[null,2,4,6];   // "Arrive by": no deadline, or the next full hour p
 // discount; the walking time to the pickup stays on the card as information. On: "How far?" (1, 3 or 5 km; 3 km by default) becomes the
 // declared walk limit (rule R23), and the tip and the discount apply. Only on the two simulated routes.
 const WALK=[["1 km",1000],["3 km",3000],["5 km",5000]];
+// HARD and SOFT constraints (Arnaoutaki et al. 2021, Sustainability 13, 8245, doi 10.3390/su13158245: explicit rules filter first, then a simple ranking).
+//  HARD: the passenger declared a limit and the ride breaks it, so the ride is IMPOSSIBLE for this passenger and is hidden:
+//        R22 seats for the group, R23 walk limit, R17 walk limit after dark, R24 longest wait, R25 reduced mobility.
+//  SOFT: the ride is only worse; it stays where the public order puts it and gets a short label:
+//        R16 "Arrives late", R18 "Lit pickup", and the remarks of the paper R9-R13.
+//  Neither kind ever touches the grades or the public order.
+const HARD=["R23","R17","R25","R24","R22"],SOFT=["R16","R12","R11","R13","R18","R9","R10"];
+// "Max wait" (More options, off by default): longest time the passenger accepts to wait at the pickup, counted from "When you leave":
+// wait = minutes to the departure - minutes on foot to the pickup. Declared walking and waiting limits as constraints: Tang et al. 2021,
+// IEEE T-ITS 22(2), doi 10.1109/TITS.2019.2961170; riders want to set such limits themselves: Gangadharaiah et al. 2025, Vehicles 7, 44,
+// doi 10.3390/vehicles7020044 (78% want to set a maximum detour time; 82% accept a pickup nearby for a lower fare). Rule R24.
+const WAIT=[["No limit",null],["10 min",10],["20 min",20],["30 min",30]];
+// "Reduced mobility" (More options, off by default): the walk to the pickup is at most RM_WALK metres (rule R25; the same 300 m is
+// written in rules_context_v3.ru). 300 m is our own illustrative value. Profile attribute "reduced mobility" and maximum walking
+// distance as declared search options: Javadian Sabet et al. 2022, BDCC 6(4), 131, doi 10.3390/bdcc6040131; physical effort and user
+// profile in pedestrian routing: Siriaraya et al. 2020, IEEE Access 8, doi 10.1109/ACCESS.2020.3011924.
+const RM_WALK=300;
 const TAG={R16:["Arrives late","amber"],R18:["Lit pickup","teal"],R9:["Walkable","teal"],R10:["Far pickup","slate"],R11:["Leaves soon","amber"],R12:["Too late on foot","red"],R13:["Only by car","amber"]};
 // Simulated clock. ?now=HH:MM fixes it (used for the preview screenshots); otherwise it is the phone's clock.
-const realNow0=(()=>{const d=new Date(),m=/^(\d{1,2}):(\d{2})$/.exec(QS.get("now")||"");if(m)d.setHours(+m[1],+m[2],0,0);return d;})();
+const realNow0=(()=>{const d=new Date(),m=/^(\d{1,2}):(\d{2})$/.exec(QS.get("now")||"");if(m)d.setHours(+m[1],+m[2],0,0);d.setSeconds(0,0);return d;})();   // whole minutes, so that simulated departures show round times
 const rn=()=>{const h=CLOCK[clock][2];if(h==null)return realNow0;const d=new Date(realNow0);d.setHours(h,0,0,0);return d;};
 const wOn=()=>walkOn&&!!R(),wLim=()=>wOn()?WALK[walk][1]:Infinity;
 const isNight=m=>m>=1080||m<300;   // 18:00 to 05:00, illustrative (same numbers as rules_context_v3.ru)
-let due=0,party=1;
+let due=0,party=1,wait=0,rm=false;
 const dueDate=k=>{const d=new Date(simNow());d.setMinutes(0,0,0);if(d<simNow())d.setHours(d.getHours()+1);d.setHours(d.getHours()+DUE_H[k]);return d;};
 let pos=0,clock=0,walk=1,walkOn=false,sel=[],chosen=null,last=null,view=null,tab="list",mode=0;
 // Sort options. "Recommended" is the public order (same for everyone, checkable); the others only reorder it on this phone.
@@ -569,7 +606,7 @@ const simNow=()=>new Date(rn().getTime()+CLOCK[clock][1]*60000);
 const dayKey=d=>d.getFullYear()*400+d.getMonth()*32+d.getDate();
 const dayShort=d=>d.toLocaleDateString(UI,{day:"numeric",month:"short"});
 // What a card shows about one offer, computed once (also used by the map and the comparison).
-function info(o,c){const D=+o.distance,dur=D/KMH()*60,when=new Date(rn().getTime()+(o.dep-base.now)*60000),d=distM(o,c);
+function info(o,c){const D=+o.distance,dur=Math.round(D/KMH()*60),when=new Date(rn().getTime()+(o.dep-base.now)*60000),d=distM(o,c);
   const n=simNow(),t1=new Date(n.getTime()+864e5);
   const q=isJP()?quote(o,c,R(),board):null;   // sample cities without a simulated route keep km x price per km
   return {D,dur,when,arr:new Date(when.getTime()+dur*60000),left:o.dep-c.now,d,wmin:Math.round(d/83.33),price:q?q.price:o.price_per_km*D*party,pp:q?q.pp:o.price_per_km*D,q,
@@ -581,10 +618,10 @@ function picks(id,list,get,set){const s=$(id),names=list.map(x=>Array.isArray(x)
 // Best boarding point (walk routes): among the points ahead on the route that are inside the accepted walk and still reachable
 // on foot before at least one car passes, suggest the one that makes the stretch shortest. The saving shown is the median, over the
 // rides, of the fair price from here minus the fair price from that point. The passenger decides.
-function bestStop(c){const r=R(),lim=wLim();if(!r||!r.walk||!isFinite(lim))return null;let best=null;
+function bestStop(c){const r=R(),lim=Math.min(wLim(),rm?RM_WALK:Infinity);if(!r||!r.walk||!isFinite(wLim()))return null;let best=null;
   const J=sim(CITIES[city][1]);
   for(let k=board+1;k<r.stops.length;k++){const s=r.stops[k],d=distM({plat:s[2][0],plon:s[2][1]},c),w=Math.round(d/83.33);
-    if(d<=lim&&J.offers.some(o=>o.dep+Math.round(s[1]/r.kmh*60)-c.now>=w))best={k,name:s[0],w};}
+    if(d<=lim&&J.offers.some(o=>o.dep+stopMin(r,k)-c.now>=w))best={k,name:s[0],w};}
   if(best){const T=boarded(J,best.k,r).offers,sv=S.offers.map((o,i)=>quote(o,c,r,board).price-quote(T[i],c,r,best.k).price).sort((a,b)=>a-b);
     best.save=sv[Math.floor(sv.length/2)];if(best.save<0.005)return null;}
   return best;}
@@ -620,7 +657,7 @@ function card(x,nm,c,total,next){
   if(pl&&CARD_LINE)facts.append(fact(I.cash,pl));
   if(mode===PERSONAL)facts.append(fact(I.cash,`Reach the pickup: ${x.ac.label}`+(x.ac.extra>0?` · Total ${money(x.cost,2)}`:"")));
   const ns=nm.get(id)||[];
-  const top=["R16","R12","R11","R13","R18","R9","R10"].find(k=>ns.some(n=>n[0]===k));     // one tag on the card; all notes are under "Why"
+  const top=SOFT.find(k=>ns.some(n=>n[0]===k));     // one tag on the card; all notes are under "Why"
   if(top)facts.append(el("span","tag "+TAG[top][1],TAG[top][0]));
   const bars=el("div","bars"),sc=el("div","score",nf(Number(row.get("S").value),2));sc.append(el("small",null,"grade"));
   bars.append(bar("Comfort",Number(row.get("fC").value)),bar("Price",Number(row.get("fK").value)),bar("Booking",Number(row.get("fB").value)),sc);
@@ -668,14 +705,15 @@ function render(){
   $("fareBox").hidden=mode!==PERSONAL;
   picks("city",CITIES,()=>city,i=>{board=0;setCity(i);}); picks("board",R()?R().stops:[["-"]],()=>board,i=>{board=i;setCity(city);});
   picks("walk",WALK,()=>walk,i=>walk=i); $("walkRow").hidden=!R();$("walkBox").hidden=!wOn();$("walkOn").setAttribute("aria-checked",String(wOn()));$("walkS").textContent=wOn()?"Yes":"No";
-  picks("pos",POS,()=>pos,i=>pos=i); picks("clock",CLOCK,()=>clock,i=>clock=i);
+  picks("pos",POS,()=>pos,i=>pos=i); picks("clock",CLOCK,()=>clock,i=>{clock=i;reload();});
   picks("due",DUE_H.map((h,k)=>h==null?"Any time":hhmm(dueDate(k))),()=>due,i=>due=i); picks("party",PARTY,()=>party-1,i=>party=i+1);
+  picks("wait",WAIT,()=>wait,i=>wait=i); $("rmOn").setAttribute("aria-checked",String(rm));$("rmS").textContent=rm?"Yes":"No";
   const dt=el("span");dt.append(el("span",null,"Today"),`, ${hhmm(simNow())}`);const sn=simNow(),night=isNight(sn.getHours()*60+sn.getMinutes());
   $("meta").replaceChildren(dt," · ",...(night?[fact(I.moon,"Night")," · "]:[]),el("span",null,party>1?`${party} passengers`:"1 passenger")," ",el("span","badge",S.source==="registry"?"Partly simulated":"Simulated"));
   const c=ctx(), r=run(S,c); last=r;
   // v3 preview facts and rules (after the published ones; see runV3)
   const lim=wLim(),mod=o=>{const w=new Date(rn().getTime()+(o.dep-base.now)*60000);return w.getHours()*60+w.getMinutes();};
-  const v3=runV3(r.st,S,{arr:o=>o.dep+Math.round(+o.distance/KMH()*60),mod,lit:simLit,due:due?c.now+Math.round((dueDate(due)-simNow())/60000):null,lim:isFinite(lim)?lim:null,party});
+  const v3=runV3(r.st,S,{arr:o=>o.dep+Math.round(+o.distance/KMH()*60),mod,lit:simLit,due:due?c.now+Math.round((dueDate(due)-simNow())/60000):null,lim:isFinite(lim)?lim:null,party,wait:WAIT[wait][1],rm});
   const hadFocus=document.activeElement&&document.activeElement.closest?[document.activeElement.closest(".offer")?.dataset.id,document.activeElement.className]:[];
   const open=new Set([...document.querySelectorAll("#list details[open]")].map(d=>d.closest(".offer")?.dataset.id));
   const nm=new Map(); for(const n of [...r.notes,...v3.notes]){const k=local(n); if(!nm.has(k))nm.set(k,[]); nm.get(k).push([n.get("rule").value,n.get("label").value]);}
@@ -691,16 +729,17 @@ function render(){
   }
   if(mode===ARRIVAL)rows.sort((a,b)=>(a.f.left<0)-(b.f.left<0)||a.f.arr-b.f.arr||a.pub-b.pub);   // explicit choice of the passenger
   // v3 preview, personal view on screen (the public order, the grades and the check still use all the rides, untouched).
-  // Safer option for the paper (01/12/2026): the context NEVER reorders the list. Night and the arrival deadline only add a short
-  // label to the card ("Arrives late" R16, "Lit pickup" R18). Rides that are impossible are hidden: beyond the declared walk limit
-  // (R23; after dark half of it, R17) and not enough seats for the group (R22). The order changes only when the passenger picks
+  // Safer option for the paper (01/12/2026): the context NEVER reorders the list. SOFT constraints only add a short label to the
+  // card ("Arrives late" R16, "Lit pickup" R18). HARD constraints hide the ride, because it is impossible for this passenger: beyond
+  // the declared walk limit (R23; after dark half of it, R17), walk above 300 m with reduced mobility (R25), wait at the pickup longer
+  // than the declared maximum (R24), not enough seats for the group (R22). The order changes only when the passenger picks
   // another "Sort by" (for instance "Arrives first"); "Why this position?" then still shows the public position.
   const has=(x,k)=>(nm.get(local(x.row))||[]).some(n=>n[0]===k);
-  const all=rows.length,hid={R23:0,R17:0,R22:0};
-  rows=rows.filter(x=>{const k=["R23","R17","R22"].find(k=>has(x,k));if(k)hid[k]++;return !k;});
+  const all=rows.length,hid=Object.fromEntries(HARD.map(k=>[k,0]));
+  rows=rows.filter(x=>{const k=HARD.find(k=>has(x,k));if(k)hid[k]++;return !k;});
   const shown=new Set(rows.map(x=>local(x.row)));sel=sel.filter(id=>shown.has(id));if(chosen&&!shown.has(chosen))chosen=null;
   $("wnote").hidden=rows.length===all;
-  if(rows.length<all){const why=[];if(hid.R23)why.push(`pickup more than ${WALK[walk][0]} away`);if(hid.R17)why.push(`after dark, pickup more than ${fmtDist(lim/2)} away`);if(hid.R22)why.push(`fewer than ${party} seats`);
+  if(rows.length<all){const why=[];if(hid.R23)why.push(`pickup more than ${WALK[walk][0]} away`);if(hid.R17)why.push(`after dark, pickup more than ${fmtDist(lim/2)} away`);if(hid.R25)why.push(`pickup more than ${fmtDist(RM_WALK)} away`);if(hid.R24)why.push(`wait over ${WAIT[wait][0]}`);if(hid.R22)why.push(`fewer than ${party} seats`);
     $("wnoteT").textContent=rows.length?`${all-rows.length} ride${all-rows.length>1?"s":""} hidden: ${why.join("; ")}.`:"No ride with these choices.";}
   const bs=bestStop(c);$("tip").hidden=!bs;
   if(bs){$("tipT").textContent=`Walk ${bs.w} min to ${bs.name}: ${money(bs.save,2)} less.`;$("tipGo").textContent=`Board at ${bs.name}`;$("tipGo").onclick=()=>{board=bs.k;setCity(city);render();updated();$("board").focus();};}
@@ -727,8 +766,9 @@ function compare(){
   $("cmpW").replaceChildren(el("span",null,`Ride ${a.no} comes first.`));
   if(LAB)$("cmpW").append(" ",el("span",null,`Difference by part: comfort ${d[0][1]}, price ${d[1][1]}, booking ${d[2][1]}.`));
 }
-$("wAll").onclick=()=>{const w=wOn();walkOn=false;party=1;render();updated();(w?$("walkOn"):$("more").querySelector("summary")).focus();};   // undo the choices that hide rides
+$("wAll").onclick=()=>{const w=wOn();walkOn=false;party=1;wait=0;rm=false;render();updated();(w?$("walkOn"):$("more").querySelector("summary")).focus();};   // undo the choices that hide rides (the hard constraints)
 $("walkOn").onclick=()=>{walkOn=!walkOn;render();updated();};
+$("rmOn").onclick=()=>{rm=!rm;render();updated();};
 $("cmpX").onclick=()=>{sel=[];render();toast("Closed");};
 $("toast").classList.remove("on");
 for(const id of ["fBase","fKm"])$(id).addEventListener("input",()=>render());
@@ -750,7 +790,7 @@ function drawMap(){
   [...view.rows].reverse().forEach(x=>{
     const id=local(x.row),o=x.o,ns=view.nm.get(id)||[],ru=ns.map(n=>n[0]);
     const cls=ru.includes("R12")?"miss":ru.includes("R11")?"soon":ru.includes("R9")?"walk":"";
-    const pop=el("div","pop");pop.append(el("b",null,`Ride ${x.no}`),el("div",null,`${hhmm(x.f.when)} → ${hhmm(x.f.arr)} · ${money(x.f.price,2)}`),el("div",null,`${fmtDist(x.f.d)} to pickup`));
+    const pop=el("div","pop");pop.append(el("b",null,`Ride ${x.no}`),el("div",null,`${hhmm(x.f.when)} → ${hhmm(x.f.arr)} · ${money(x.f.price,2)}`),el("div",null,`${R()?R().stops[board][0]+" · ":""}${fmtDist(x.f.d)} to pickup`));   // plain name of the boarding point, the same as in "Where you board"
     L.marker([o.plat,o.plon],{title:`Ride ${x.no}`,alt:`Ride ${x.no}`,icon:L.divIcon({className:"",html:`<div class="pinbox"><div class="pin ${cls}"><span>${x.no}</span></div></div>`,iconSize:[48,48]})}).bindPopup(pop,{offset:[0,-8]}).addTo(layer);
   });
   const me=el("div","pop");me.append(el("b",null,"You (simulated)"));
@@ -873,7 +913,7 @@ if(!store.get("cc_welcome"))welcome(true);
 nav();
 setCity(/^pt/i.test(document.documentElement.lang)?0:2);
 render();
-window.__test={runV3,simLit,distM,ctx,isNight,get S(){return S},get view(){return view},set:(o)=>{if('walk' in o)walk=o.walk;if('walkOn' in o)walkOn=o.walkOn;if('pos' in o)pos=o.pos;if('clock' in o)clock=o.clock;if('due' in o)due=o.due;if('party' in o)party=o.party;if('board' in o)board=o.board;if('mode' in o)mode=o.mode;},WALK,CITIES,DATA,ROUTES,CAR_KM,CAR_SEATS,WALK_SHARE,DETOUR_MIN,sim,boarded,fare,quote,simOthers,simDetour,run,server,local,setCity,render};
+window.__test={runV3,simLit,distM,ctx,isNight,get S(){return S},get view(){return view},set:(o)=>{if('walk' in o)walk=o.walk;if('walkOn' in o)walkOn=o.walkOn;if('pos' in o)pos=o.pos;if('clock' in o)clock=o.clock;if('due' in o)due=o.due;if('party' in o)party=o.party;if('board' in o)board=o.board;if('mode' in o)mode=o.mode;if('wait' in o)wait=o.wait;if('rm' in o)rm=o.rm;},WALK,WAIT,RM_WALK,HARD,SOFT,SLOTS,stopMin,CITIES,DATA,ROUTES,CAR_KM,CAR_SEATS,WALK_SHARE,DETOUR_MIN,sim,boarded,fare,quote,simOthers,simDetour,run,server,local,setCity,render};
 </script>
 <script>(function(){const s=document.getElementById("langSel");if(!s)return;const q=new URLSearchParams(location.search).get("lang");let st=null;try{st=localStorage.getItem("lang")}catch(e){}
 s.value=(q||st||navigator.language||"en").toLowerCase().startsWith("pt")?"pt":"en";

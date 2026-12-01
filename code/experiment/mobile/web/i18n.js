@@ -6,7 +6,7 @@ const lang=(q||st||navigator.language||"en").toLowerCase();
 if(!lang.startsWith("pt"))return;
 document.documentElement.lang="pt-BR";
 const CITY={Paris:"Paris",Lyon:"Lyon",Rome:"Roma",Lisbon:"Lisboa",Kyiv:"Kiev"};
-const E={"Stop":"Parar",
+const E={"No time to walk there":"Não dá tempo de chegar a pé","Stop":"Parar",
 "Run test":"Rodar teste",
 "Speed test":"Teste de velocidade",
 "Phone hotspot":"Roteador do celular",

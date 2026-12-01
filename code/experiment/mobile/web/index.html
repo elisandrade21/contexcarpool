@@ -476,6 +476,8 @@ function card(x,nm,c,total){
   const ns=nm.get(id)||[];
   const top=["R12","R11","R13","R9","R10"].find(k=>ns.some(n=>n[0]===k));     // one tag on the card; all notes are under "Why"
   if(top)facts.append(el("span","tag "+TAG[top][1],TAG[top][0]));
+  const late=ns.some(n=>n[0]==="R12")&&f.left>=0;   // cannot reach the pickup on foot in time: keep public position, mark the card as not reachable
+  if(late)a.classList.add("gone");
   const bars=el("div","bars"),sc=el("div","score",nf(Number(row.get("S").value),2));sc.append(el("small",null,"grade"));
   bars.append(bar("Comfort",Number(row.get("fC").value)),bar("Price",Number(row.get("fK").value)),bar("Booking",Number(row.get("fB").value)),sc);
   const foot=el("div","foot"),det=el("details"),rules=[row.get("rule").value];
@@ -490,9 +492,9 @@ function card(x,nm,c,total){
   const b=el("button","cmp",sel.includes(id)?"Comparing":"Compare");b.setAttribute("aria-pressed",String(sel.includes(id)));
   b.onclick=()=>{const was=sel.includes(id);sel=was?sel.filter(v=>v!==id):[...sel.slice(-1),id];render();toast(was?"Removed":sel.length===2?"Comparing 2 rides":"Pick one more ride");};
   b.setAttribute("aria-label",sel.includes(id)?`Comparing ride ${no}`:`Compare ride ${no}`);
-  const g=el("button","go",chosen===id?"Chosen (simulation)":"Choose");g.setAttribute("aria-label",chosen===id?`Chosen (simulation): ride ${no}`:`Choose ride ${no}`);g.setAttribute("aria-pressed",String(chosen===id));g.disabled=f.left<0&&chosen!==id;
+  const g=el("button","go",chosen===id?"Chosen (simulation)":"Choose");g.setAttribute("aria-label",chosen===id?`Chosen (simulation): ride ${no}`:`Choose ride ${no}`);g.setAttribute("aria-pressed",String(chosen===id));g.disabled=(f.left<0||late)&&chosen!==id;
   g.onclick=()=>{const was=chosen===id;chosen=was?null:id;render();toast(was?"Choice undone":"Chosen. Simulation: nothing was booked.");};
-  if(g.disabled){g.textContent="Already left";g.className="";g.removeAttribute("aria-label");}
+  if(g.disabled){g.textContent=f.left<0?"Already left":"No time to walk there";g.className="";g.removeAttribute("aria-label");}
   const top2=el("div","frow2");top2.append(det,b);
   foot.append(top2,g);
   const sr=el("p","sr");sr.append(el("span",null,`Ride ${no}.`)," ",el("span",null,f.left<0?"Already left.":f.day==="Tomorrow"?"Tomorrow.":""),

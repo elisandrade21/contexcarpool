@@ -485,7 +485,8 @@ let city=0,S,base,byId,board=0;
 //  CAR_SEATS   passenger seats of every simulated car; seats taken = CAR_SEATS - free seats of the offer.
 //  WALK_SHARE  share of the avoided detour cost that goes to the passenger (0.5; the driver keeps the other half as time and km not driven).
 //  DETOUR_MIN  longest detour a driver makes, in minutes at the route speed (5 min); also the most a walk can "avoid".
-const CAR_KM=0.51,SIM_TOP=0.70,CAR_SEATS=4,WALK_SHARE=0.5,DETOUR_MIN=5,CARD_LINE=false;   // v3: the short price line lives under "Why this position?"
+const CAR_KM=0.51,SIM_TOP=0.70,CAR_SEATS=4,WALK_SHARE=0,DETOUR_MIN=5,CARD_LINE=false;   // v3: the short price line lives under "Why this position?"
+// WALK_SHARE=0 (decisão de 01/12): o desconto de caminhada não tem apoio na literatura e sairia do bolso do motorista; quem anda paga menos só porque o trecho encurta.
 /*FARE-BEGIN (pure function, also loaded by /home/user/app_v2_testes/preco_justo.js)*/
 // t = {c: car cost per km, a,b: km where the passenger gets on and off, others: [[a,b],...] stretches of the other passengers,
 //      det: km the driver leaves the route for this passenger, walk: km the passenger walks to the pickup,

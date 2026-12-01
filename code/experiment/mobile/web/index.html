@@ -391,7 +391,7 @@ nav button{white-space:normal}
 </main>
 <div class="welcome" id="welcome" hidden role="dialog" aria-modal="true" aria-labelledby="wT"><div>
   <h2 id="wT">Welcome</h2>
-  <p class="sim">Simulated rides. Nothing is booked. Your position stays on this phone.</p>
+  <p class="sim">Simulated rides. Nothing is booked. Your location stays on your phone.</p>
   <ol>
     <li>Pick your boarding point.</li>
     <li>Compare time, price and walk.</li>
@@ -587,7 +587,15 @@ function bestStop(c){const r=R(),lim=wLim();if(!r||!r.walk||!isFinite(lim))retur
   if(best){const T=boarded(J,best.k,r).offers,sv=S.offers.map((o,i)=>quote(o,c,r,board).price-quote(T[i],c,r,best.k).price).sort((a,b)=>a-b);
     best.save=sv[Math.floor(sv.length/2)];if(best.save<0.005)return null;}
   return best;}
-function card(x,nm,c,total){
+// One short comparison against the next ride on the screen, first line under "Why this position?" (explanation by comparison).
+// Prefers what this ride does better (cheaper, then earlier); if neither, it says plainly what it costs more. Nothing on the card itself.
+function versus(x,y){if(!y)return null;const dp=y.f.price-x.f.price,dt=y.o.dep-x.o.dep,n=y.no;
+  if(dp>=0.005)return `${money(dp,2)} cheaper than ride ${n}.`;
+  if(dt>=1)return `Leaves ${hm(dt)} before ride ${n}.`;
+  if(dp<=-0.005)return `${money(-dp,2)} more than ride ${n}.`;
+  if(dt<=-1)return `Leaves ${hm(-dt)} after ride ${n}.`;
+  return null;}
+function card(x,nm,c,total,next){
   const row=x.row,no=x.no,id=local(row),o=byId.get(id),f=x.f,gone=f.left<0||x.g===2;
   const a=el("li","offer"+(sel.includes(id)?" sel":"")+(gone?" gone":"")+(chosen===id?" chosen":""));
   const h=el("div","head"),w=el("div","when"),p=el("div","price");
@@ -618,7 +626,8 @@ function card(x,nm,c,total){
   const foot=el("div","foot"),det=el("details"),rules=[row.get("rule").value];
   if(row.get("tradeRule"))rules.push(row.get("tradeRule").value);
   rules.push(...ns.map(n=>n[0]));
-  det.append(el("summary",null,"Why this position?"),el("p","why",`Position ${x.pub+1} of ${total}.`),el("p","why",plainWhy(row.get("rationale").value)));
+  det.append(el("summary",null,"Why this position?"));const vs=versus(x,next);if(vs)det.append(el("p","why vs",vs));
+  det.append(el("p","why",`Position ${x.pub+1} of ${total}.`),el("p","why",plainWhy(row.get("rationale").value)));
   for(const [ru,la] of ns)det.append(el("p","why",LAB?`${ru}: ${la}.`:`For you: ${la}${ru==="R18"?" (simulated)":""}.`));
   const trip=el("p","why");trip.append(el("span",null,`${nf(f.D)} km · about ${hm(f.dur)}.`));
   if(isJP()&&board>0)trip.append(" ",el("span",null,`Whole trip ${money(fare({c:2*o.price_per_km,a:0,b:R().km,others:simOthers(o,R())}).price,2)}.`));
@@ -697,7 +706,7 @@ function render(){
   
   rows.forEach((x,i)=>x.no=i+1);
   view={rows,c,nm,r,v3,hid};
-  $("list").replaceChildren(...rows.map(x=>{const a=card(x,nm,c,all);a.dataset.id=local(x.row);
+  $("list").replaceChildren(...rows.map((x,i)=>{const a=card(x,nm,c,all,rows[i+1]);a.dataset.id=local(x.row);
     if(open.has(a.dataset.id))a.querySelector("details").open=true;return a;}));
   if(hadFocus[0]){const li=[...$("list").children].find(a=>a.dataset.id===hadFocus[0]);const b=li&&li.querySelector("button."+(hadFocus[1]||"x").split(" ")[0]);if(b)b.focus({preventScroll:true});}   // keep keyboard / screen-reader focus on the same ride after a redraw
   compare();

@@ -1,7 +1,8 @@
 // Interface translation: follows the phone language (pt -> Portuguese; otherwise English). Override with ?lang=pt or ?lang=en.
 (function(){
 const q=new URLSearchParams(location.search).get("lang");
-const lang=(q||navigator.language||"en").toLowerCase();
+let st=null;try{st=localStorage.getItem("lang")}catch(e){}
+const lang=(q||st||navigator.language||"en").toLowerCase();
 if(!lang.startsWith("pt"))return;
 document.documentElement.lang="pt-BR";
 const CITY={Paris:"Paris",Lyon:"Lyon",Rome:"Roma",Lisbon:"Lisboa",Kyiv:"Kiev"};

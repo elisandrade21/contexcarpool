@@ -28,6 +28,11 @@
 # Private terms (wm:DeviceContext, stay on the phone): wm:hasDeadlineMinute, wm:hasWalkLimitMetre, wm:hasPartySize,
 # wm:hasMaxWaitMinute, wm:hasReducedMobility.
 # Public terms (offer / pickup): wm:hasArrivalMinute, wm:hasDepartureMinuteOfDay, wm:isLit.
+# MEETING POINT (preview with free origin and destination). The platform publishes the route of each driver. On the phone,
+# wm:hasPickup of an offer is its meeting point: the point of that route closest to the passenger (or to the place the passenger
+# chose to board at). It is plain geometry done by the app, not a rule (SPARQL 1.1 has no square root), and it never leaves the
+# phone. No new rule was needed: what the meeting point changes on the screen goes through the rules that read wm:hasPickup,
+# R9-R13 of the paper and R17, R23, R24, R25 here. wm:hasDepartureMinute is then the minute the car passes the meeting point.
 # In the preview wm:isLit is SIMULATED by the app (hash of the offer id); no external service is asked.
 # The terms are declared here, not in ridesharing.ttl, so that the ontology file of the paper is unchanged.
 # Distances use xsd:double, for the reason given in rules_context.ru.

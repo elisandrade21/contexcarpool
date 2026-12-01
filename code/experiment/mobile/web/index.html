@@ -324,7 +324,18 @@ nav button{white-space:normal}
 .pick.sw button[aria-checked="true"] i{background:var(--brand-t)}.pick.sw button[aria-checked="true"] i::after{left:19px}
 @media (prefers-reduced-motion:reduce){.pick.sw button i::after{transition:none}}
 .pick[hidden]{display:none}
-.picks:has(#boardBox[hidden]) #clockBox{grid-column:1/-1}
+/* free origin and destination: combobox over the offline list of places */
+.pick.cb{position:relative}.pick>label{display:block;font-size:.875rem;font-weight:600;color:var(--muted);margin:0 0 4px 2px}
+.pick.cb input{width:100%;min-height:52px;font:inherit;font-weight:600;color:var(--ink);background:var(--card);border:1.5px solid var(--ctl);border-radius:14px;padding:8px 12px;text-overflow:ellipsis}
+.pick.cb ul{position:absolute;z-index:1200;top:100%;left:0;width:min(20rem,calc(100vw - 32px));margin:4px 0 0;padding:4px;list-style:none;background:var(--card);border:1.5px solid var(--ctl);border-radius:14px;max-height:min(46vh,320px);overflow:auto;box-shadow:0 6px 20px #0004}
+#dstBox ul{left:auto;right:0}.pick.cb ul[hidden]{display:none}
+.pick.cb li{min-height:48px;display:flex;align-items:center;padding:6px 10px;border-radius:10px;font-weight:600;cursor:pointer}
+.pick.cb li[aria-selected="true"]{background:var(--teal-bg)}
+/* map: driver's route, walking line, label of the meeting point */
+.rline{stroke:#005f73;stroke-opacity:.9}.wline{stroke:#14202b;stroke-opacity:1;stroke-linecap:round}
+.pin.foc{box-shadow:0 0 0 4px #fff,0 0 0 7px #005f73}
+.mlabel{position:absolute;left:0;bottom:26px;transform:translateX(-50%);white-space:nowrap}.mlabel span{display:inline-block;background:#fff;color:#14202b;border:1.5px solid #14202b;border-radius:8px;padding:2px 8px;font:600 .875rem/1.3 sans-serif}
+.legend i.ln{width:26px;height:0;border:0;border-top:4px solid var(--brand-t);border-radius:0;box-shadow:none}.legend i.ln.dot{border-top:4px dotted var(--ink)}
 </style>
 </head>
 <body>
@@ -333,13 +344,14 @@ nav button{white-space:normal}
   <h1 id="title" class="sr">Rides</h1>
   <p class="meta" id="meta"></p>
   <div class="picks">
-    <label class="pick" id="boardBox"><span>Where you board</span><select id="board"></select></label>
+    <div class="pick cb" id="orgBox"><label for="org">From</label><input id="org" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="orgL" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done"><ul id="orgL" role="listbox" aria-label="From" hidden></ul></div>
+    <div class="pick cb" id="dstBox"><label for="dst">To</label><input id="dst" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="dstL" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done"><ul id="dstL" role="listbox" aria-label="To" hidden></ul></div>
     <label class="pick" id="clockBox"><span>When you leave</span><select id="clock"></select></label>
-    <div class="pick wide sw" id="walkRow"><span id="walkQ">Walk to pay less?</span><button type="button" id="walkOn" role="switch" aria-checked="false" aria-labelledby="walkQ"><i aria-hidden="true"></i><span id="walkS" aria-hidden="true">No</span></button></div>
-    <label class="pick wide inline" id="walkBox" hidden><span>How far?</span><select id="walk"></select></label>
-    <label class="pick wide inline"><span>Sort by</span><select id="order"></select></label>
+    <label class="pick"><span>Sort by</span><select id="order"></select></label>
     <details class="more" id="more"><summary>More options</summary><div class="picks in">
-      <label class="pick wide"><span>Route</span><select id="city"></select></label>
+      <div class="pick wide sw" id="walkRow"><span id="walkQ">Walk to pay less?</span><button type="button" id="walkOn" role="switch" aria-checked="false" aria-labelledby="walkQ"><i aria-hidden="true"></i><span id="walkS" aria-hidden="true">No</span></button></div>
+      <label class="pick wide inline" id="walkBox" hidden><span>How far?</span><select id="walk"></select></label>
+      <label class="pick wide"><span>Country</span><select id="cty"></select></label>
       <label class="pick"><span>Arrive by</span><select id="due"></select></label>
       <label class="pick"><span>How many people</span><select id="party"></select></label>
       <label class="pick wide"><span>Where you are</span><select id="pos"></select></label>
@@ -361,7 +373,8 @@ nav button{white-space:normal}
     <p class="sr">The map is optional. The same rides are in the list.</p>
     <div id="map"></div>
     <p class="result wrong" id="mapErr" hidden>No map images. Check your internet.</p>
-    <div class="legend" aria-label="Map legend"><span><i class="c-walk"></i>Walkable</span><span><i class="sq c-soon"></i>Leaves soon</span><span><i class="dm c-miss"></i>Too late on foot</span><span><i class="c-other"></i>Other</span><span><i class="c-me"></i>You</span></div>
+    <div class="legend" aria-label="Map legend"><span><i class="c-walk"></i>Walkable</span><span><i class="sq c-soon"></i>Leaves soon</span><span><i class="dm c-miss"></i>Too late on foot</span><span><i class="c-other"></i>Other</span><span><i class="c-me"></i>You</span><span><i class="ln"></i>Driver's route</span><span><i class="ln dot"></i>On foot</span></div>
+    <p class="hint" id="mapT"></p>
     <p class="hint">Tap a number to see the ride.</p>
   </section>
   <section class="tab" id="t-check" hidden>
@@ -422,7 +435,7 @@ const store={get:k=>{try{return localStorage.getItem(k);}catch(e){return null;}}
 // One polite live region: the toast is what screen readers hear and what sighted users see.
 let toastT=null;function toast(msg){const t=$("toast");t.textContent=msg;t.classList.add("on");clearTimeout(toastT);toastT=setTimeout(()=>{t.classList.remove("on");},3000);}
 const updated=()=>{const n=view?view.rows.length:S.offers.length;toast(n?`List updated, ${n} ride${n>1?"s":""}`:"No ride with these choices");};
-let map=null,layer=null;
+let map=null,layer=null,routeL=null,focusId=null;const marks=new Map();
 const local=r=>r.get("offer").value.split("#")[1];
 
 function triples(s,c){
@@ -456,15 +469,44 @@ function runV3(st,s,p){const t=performance.now();let x="";
   const d=[];if(p.due!=null)d.push(`<${WM}hasDeadlineMinute> ${int(p.due)}`);if(p.lim!=null)d.push(`<${WM}hasWalkLimitMetre> ${dec(p.lim)}`);if(p.party>1)d.push(`<${WM}hasPartySize> ${int(p.party)}`);if(p.wait!=null)d.push(`<${WM}hasMaxWaitMinute> ${int(p.wait)}`);if(p.rm)d.push(`<${WM}hasReducedMobility> true`);
   if(d.length)x+=`<${WM}device> ${d.join(" ; ")} .\n`;
   st.load(x,{format:"text/turtle"});st.update(CTX3);const notes=st.query(CQ9);return {notes,ms:performance.now()-t};}
-const CITIES=[["Recife → João Pessoa","Brazil"],["Boa Viagem → Cidade Universitária","RecifeCity"],["Paris","real_paris"],["Lyon","real_lyon"],["Rome","Italy"],["Lisbon","Portugal"],["Kyiv","Ukraine"]];
+// v3 PREVIEW: free origin and destination. The passenger picks two places of an OFFLINE list shipped with the app (no geocoding
+// service: nothing typed here and no position leaves the phone). Coordinates are APPROXIMATE (written from memory, to be checked on a
+// map before any publication). 4th field: side(s) where there is water next to the place (N, S, E, W), used by the simulation only.
+const COUNTRIES=[["Brazil","Brazil"],["France","France"],["Italy","Italy"],["Portugal","Portugal"],["Ukraine","Ukraine"],["Paris (real offers)","real_paris"],["Lyon (real offers)","real_lyon"]];
+const WATER={Brazil:"E"};   // every Brazilian place of the list is on or near the east coast
+const PLACES={
+  Brazil:[["Recife",-8.0631,-34.8780],["João Pessoa",-7.1195,-34.8450],["Olinda",-8.0100,-34.8600],["Paulista",-7.9408,-34.8850],["Abreu e Lima",-7.9117,-34.9028],
+    ["Igarassu",-7.8342,-34.9064],["Goiana",-7.5606,-35.0025],["Alhandra",-7.4389,-34.9144],["Bayeux",-7.1250,-34.9322],["Santa Rita",-7.1139,-34.9781],
+    ["Jaboatão dos Guararapes",-8.1128,-35.0147],["Cabo de Santo Agostinho",-8.2833,-35.0333],["Caruaru",-8.2836,-35.9761],["Campina Grande",-7.2306,-35.8811],
+    ["Natal",-5.7945,-35.2110],["Maceió",-9.6658,-35.7353],
+    ["Boa Viagem, Recife",-8.1120,-34.8950],["Pina, Recife",-8.0920,-34.8850],["Imbiribeira, Recife",-8.1130,-34.9120],["Ibura, Recife",-8.1220,-34.9400],
+    ["Afogados, Recife",-8.0770,-34.9080],["Boa Vista, Recife",-8.0580,-34.8900],["Santo Amaro, Recife",-8.0470,-34.8800],["Derby, Recife",-8.0560,-34.8990],
+    ["Madalena, Recife",-8.0560,-34.9100],["Casa Forte, Recife",-8.0340,-34.9190],["Casa Amarela, Recife",-8.0260,-34.9180],
+    ["Cidade Universitária, Recife",-8.0520,-34.9510],["Várzea, Recife",-8.0470,-34.9600]],
+  France:[["Paris",48.8566,2.3522],["Lyon",45.7640,4.8357],["Marseille",43.2965,5.3698,"SW"],["Lille",50.6292,3.0573],["Bordeaux",44.8378,-0.5792],["Toulouse",43.6047,1.4442]],
+  Italy:[["Roma",41.9028,12.4964],["Milano",45.4642,9.1900],["Napoli",40.8518,14.2681,"S"],["Firenze",43.7696,11.2558],["Bologna",44.4949,11.3426],["Torino",45.0703,7.6869]],
+  Portugal:[["Lisboa",38.7223,-9.1393,"S"],["Porto",41.1579,-8.6291,"SW"],["Coimbra",40.2033,-8.4103],["Braga",41.5454,-8.4265],["Faro",37.0194,-7.9304,"S"]],
+  Ukraine:[["Kyiv",50.4501,30.5234],["Lviv",49.8397,24.0297],["Odesa",46.4825,30.7233,"E"],["Kharkiv",49.9935,36.2304],["Dnipro",48.4647,35.0462]]};
+// SIMULATED driver routes. A corridor is an ordered list of places a driver passes (BR-101 between Recife and Joao Pessoa; one line
+// across Recife; one main axis in three other countries). If origin and destination are on the same corridor, every simulated driver
+// drives the WHOLE corridor in that direction and the passenger rides a stretch of it; otherwise the driver goes straight from origin
+// to destination. The route is a polyline of straight segments between the places, NOT the real road: no routing service is asked.
+// Road distance = length of the polyline x ROAD on a corridor (1.06: Recife - Joao Pessoa comes out at about 118 km, real 117.6 km)
+// or x ROAD_DIRECT on a straight line (1.2, our own illustrative factor; Paris - Lyon comes out at about 467 km).
+// Under CITY_KM the route is a city route: 30 km/h, times in steps of 5 min, departures spread over the next hours. Otherwise:
+// 65 km/h, steps of 10 min, departures in SLOTS (see below).
+const CORRIDORS={Brazil:[["Recife","Paulista","Abreu e Lima","Igarassu","Goiana","Alhandra","João Pessoa"],
+    ["Boa Viagem, Recife","Imbiribeira, Recife","Afogados, Recife","Madalena, Recife","Cidade Universitária, Recife"]],
+  France:[["Lille","Paris","Lyon","Marseille"]],Italy:[["Milano","Bologna","Firenze","Roma","Napoli"]],Portugal:[["Braga","Porto","Coimbra","Lisboa"]]};
+const ROAD=1.06,ROAD_DIRECT=1.2,CITY_KM=40;
 const LOC={Brazil:"pt-BR",France:"fr-FR",Italy:"it-IT",Portugal:"pt-PT",Ukraine:"uk-UA"};
 const money=(v,d=2)=>new Intl.NumberFormat(LOC[S.market]||"en",{style:"currency",currency:S.currency,currencyDisplay:"narrowSymbol",minimumFractionDigits:d,maximumFractionDigits:d}).format(v);
 const nf=(v,d=0)=>Number(v).toLocaleString(UI,{minimumFractionDigits:d,maximumFractionDigits:d});
-let city=0,S,base,byId,board=0;
-// SIMULATED routes. Pickup points, seats, booking and times come from the synthetic Brazil search; the price per km is
-// rescaled to a plausible range and the trip length is the real route. Each route has boarding points (name, km from the start, place).
-// walk:false (intercity): choosing a boarding point means the passenger is there. walk:true (inside the city): the passenger stays
-// where they are and walks to the point, so the engine itself judges the walk (R9-R12) from the real position.
+let cty=0,org=0,dst=1,boardAt=null,S,base,byId;   // country, origin, destination; boardAt: a place further on the route the passenger chose to board at (boarding tip)
+// SIMULATED offers. Seats, booking and the order of the prices come from the synthetic search of the country; the price per km of
+// Brazil is rescaled to a plausible range. The passenger is at the origin (plus "Where you are"). The MEETING POINT of an offer is the
+// point of its driver's route closest to the passenger (or to the place chosen in the boarding tip); it is computed on the phone and
+// loaded as the pickup of the offer, so the engine itself judges the walk (R9-R13 and the preview rules) from the real position.
 // Fair price rule (display only: the engine, the rules, the grades and the Check tab never see it). No platform fee.
 //  2.1 On every part of the route the car cost per km is split equally among the people on board there, driver included.
 //  2.2 Walking to the pickup spares the driver a detour: the passenger gets WALK_SHARE of the cost of the detour avoided.
@@ -500,63 +542,78 @@ function fare(t){const O=t.others||[],cuts=[...new Set([t.a,t.b,...O.flat().filt
   return {price:Math.min(solo,raw),base,det,off,solo,capped:raw>solo,detKm:dk,withN:O.filter(s=>s[0]<t.b&&s[1]>t.a).length};}
 /*FARE-END*/
 // REALISM (01/12/2026, against the 65 real rides transcribed from BlaBlaCar on 25/11/2026; everything stays SIMULATED):
-//  kmh    Recife -> Joao Pessoa at 65 km/h door to door: 120 km in about 1 h 51 (real median 1 h 50; it was 80 km/h, 1 h 30).
-//  step   announced times are multiples of 10 min, as in every real ride. The passing time at a boarding point further on is rounded
-//         to the route step too (Igarassu 28 -> 30 min, Goiana 58 -> 60 min after Recife; real median at Goiana: 60 min). City route: 5 min.
-//  slots  intercity departures follow the clock, not the moment the app is opened: SLOTS below (2 before 04:00, 12 from 04:00 to
-//         07:59, 6 during the day and evening). Each offer keeps the same time of day for ever (hash of its id); it is shown at its
-//         next occurrence after the simulated clock. The city route keeps its spread over the next hours, rounded up to 10 min.
-//  coast  city route only: ESTIMATED longitude of the Boa Viagem shoreline at a latitude (straight line through the beach front at
-//         Praca de Boa Viagem and at Pina, from memory: map services could not be reached from the build machine). A simulated pickup
-//         less than 350 m inland (sea, sand, beach avenue) is moved west to 350-550 m inland, the side of Av. Conselheiro Aguiar and
-//         Av. Domingos Ferreira. To be confirmed on a real map before any publication.
+//  speed  intercity 65 km/h door to door: Recife -> Joao Pessoa in about 1 h 51 (real median 1 h 50; it was 80 km/h, 1 h 30).
+//  step   announced times are multiples of 10 min, as in every real ride. The passing time at the meeting point is rounded to the
+//         step too (Goiana: 58 min after Recife by the speed, shown as 1 h 00; real median 60 min). City routes: 5 min.
+//  SLOTS  intercity departures follow the clock, not the moment the app is opened: 2 before 04:00, 12 from 04:00 to 07:59, 6 during
+//         the day and evening. Each offer keeps the same time of day for ever (hash of its id) and is shown at its next occurrence
+//         after the simulated clock. City routes keep a spread over the next hours, rounded up to 10 min.
+//  land   the points of a driver's route are the places of the list moved by at most 2 km (600 m in the city), never towards the
+//         side where the place has water (in Brazil never east), so that meeting points do not fall in the sea or on the sand.
+//         Boa Viagem and Pina: also at least 350 m inland of an ESTIMATED shoreline (COAST: straight line through the beach front at
+//         Praca de Boa Viagem and at Pina, from memory; map services could not be reached from the build machine), that is, the side
+//         of Av. Conselheiro Aguiar and Av. Domingos Ferreira. To be confirmed on a real map before any publication.
+const COAST=[["Brazil",-8.14,-8.085,lat=>-34.8995+(lat+8.1317)*0.456]];
 const SLOTS=[150,210,240,270,300,300,320,330,360,360,370,390,420,460,540,690,870,990,1080,1230];   // minutes of the day
-const stopMin=(r,k)=>Math.round(r.stops[k][1]/r.kmh*60/r.step)*r.step;   // minutes from the start of the route to boarding point k
-const ROUTES={
-  Brazil:{name:"Recife → João Pessoa",km:120,kmh:65,step:10,slots:true,lo:0.22,hi:0.34,K:0.35,t:1,dp:4,walk:false,at:null,
-    stops:[["Recife",0,null],["Igarassu",30,[-7.8342,-34.9064]],["Goiana",63,[-7.5606,-35.0025]]]},
-  RecifeCity:{name:"Boa Viagem → Cidade Universitária",km:15,kmh:30,step:5,lo:0.25,hi:0.35,K:0.12,t:0.5,dp:2,walk:true,at:[-8.1120,-34.8950],coast:lat=>-34.8995+(lat+8.1317)*0.456,
-    stops:[["Boa Viagem",0,null],["Imbiribeira",2,[-8.1130,-34.9120]],["Afogados",5,[-8.0770,-34.9080]]]}};
-const R=()=>ROUTES[CITIES[city][1]]||null, KMH=()=>R()?R().kmh:80;
-const SIM={};
-function sim(key){const n0=rn(),ck=key+"@"+n0.getTime();if(SIM[ck])return SIM[ck];const r=ROUTES[key],B=DATA.demo.Brazil,ps=B.offers.map(o=>+o.price_per_km).sort((a,b)=>a-b);
+const segKm=(a,b)=>Math.hypot(111.32*(b[0]-a[0]),111.32*Math.cos(a[0]*Math.PI/180)*(b[1]-a[1]));
+function jit(p,id,rad,wd){const h=hash(id+"@"+p[0]),ang=(h%360)*Math.PI/180,r=rad*Math.sqrt((h>>>9)%1000/1000),w=p[3]||wd||"";let dx=r*Math.cos(ang),dy=r*Math.sin(ang);
+  if(w.includes("E"))dx=-Math.abs(dx);if(w.includes("W"))dx=Math.abs(dx);if(w.includes("N"))dy=-Math.abs(dy);if(w.includes("S"))dy=Math.abs(dy);
+  const lat=p[1]+dy/111320,m=111320*Math.cos(lat*Math.PI/180);let lon=p[2]+dx/m;
+  for(const [key,s0,n0,shore] of COAST)if(wd===WATER[key]&&lat>s0&&lat<n0&&(shore(lat)-lon)*m<350)lon=shore(lat)-350/m;   // at least 350 m inland of the estimated shoreline
+  return [+lat.toFixed(6),+lon.toFixed(6)];}
+// PUBLIC part of the simulated search from place oi to place di of a country: what a platform would publish (driver route, whole trip
+// km, departure of the driver, seats, booking, price per km). Nothing here depends on where the passenger is.
+const GEN={};
+function gen(key,oi,di){const n0=rn(),ck=[key,oi,di,n0.getTime()].join("|");if(GEN[ck])return GEN[ck];
+  const B=DATA.demo[key],P=PLACES[key],O=P[oi],D=P[di],c0=B.context,cor=(CORRIDORS[key]||[]).find(c=>c.includes(O[0])&&c.includes(D[0]));
+  const names=cor?(cor.indexOf(O[0])<cor.indexOf(D[0])?cor:[...cor].reverse()):[O[0],D[0]],pts=names.map(n=>P.find(p=>p[0]===n)),road=cor?ROAD:ROAD_DIRECT;
+  const km0=pts.reduce((t,p,i)=>i?t+segKm([pts[i-1][1],pts[i-1][2]],[p[1],p[2]]):0,0)*road,city=km0<CITY_KM,kmh=city?30:65,step=city?5:10,rad=city?600:2000;
+  const ps=B.offers.map(o=>+o.price_per_km).sort((a,b)=>a-b),lo=ps[0],hi=ps[ps.length-1],[plo,phi,dp]=city?[0.25,0.35,2]:[0.22,0.34,4];
   const turn=B.offers.map(o=>o.id).sort((a,b)=>hash(a+"t")-hash(b+"t")||(a<b?-1:1));   // which offer gets which slot: fixed
   const until=m=>{const t=new Date(n0);t.setHours(0,m,0,0);if(t<=n0)t.setDate(t.getDate()+1);return Math.round((t-n0)/60000);};   // minutes from the simulated clock to the next HH:MM
   const up10=k=>k+(10-(n0.getMinutes()+k)%10)%10;   // next clock time that is a multiple of 10 min
-  const land=(lat,lon,id)=>{if(!r.coast)return lon;const m=1.1132e5*Math.cos(lat*Math.PI/180),sh=r.coast(lat);return (sh-lon)*m<350?sh-(350+hash(id+"land")%200)/m:lon;};
-  const lo=ps[0],hi=ps[ps.length-1],c0=B.context,K=r.K;   // simulated pickups moved closer so the walking times look realistic
-  const lat=r.at?r.at[0]:c0.lat,lon=r.at?r.at[1]:c0.lon,ctx=r.at?{...c0,lat,lon,cos:+Math.cos(lat*Math.PI/180).toFixed(6)}:c0;
-  return SIM[ck]={...B,context:ctx,offers:B.offers.map(o=>({...o,plat:+(lat+(o.plat-c0.lat)*K).toFixed(6),plon:+land(lat+(o.plat-c0.lat)*K,lon+(o.plon-c0.lon)*K,o.id).toFixed(6),distance:String(r.km),
-    dep:c0.now+(r.slots?until(SLOTS[turn.indexOf(o.id)]):up10(Math.round((o.dep-c0.now)*r.t))),price_per_km:(+Math.min(SIM_TOP/2,r.lo+(r.hi-r.lo)*((+o.price_per_km-lo)/((hi-lo)||1))).toFixed(r.dp)*CAR_KM/SIM_TOP).toFixed(5)}))};}
-function boarded(J,k,r){const b=r.stops[k];if(!b[2])return J;const c0=J.context,lat=b[2][0],lon=b[2][1];
-  const ctx=r.walk?c0:{...c0,lat,lon,cos:+Math.cos(lat*Math.PI/180).toFixed(6)};
-  return {...J,context:ctx,offers:J.offers.map(o=>({...o,distance:String(r.km-b[1]),dep:o.dep+stopMin(r,k),
-    plat:+(lat+(o.plat-c0.lat)).toFixed(6),plon:+(lon+(o.plon-c0.lon)).toFixed(6)}))};}
-const isJP=()=>!!R();
-// SIMULATED occupancy and detour (the synthetic search has neither). Both are fixed functions of data the offer already has:
-//  other passengers: one per seat taken (CAR_SEATS - free seats); each rides between two boarding points of the route, picked by a hash of the offer id;
-//  detour: one offer in three (hash of the id) has its pickup off the driver's route; the detour is the distance from that pickup
-//          to the boarding point on the route (there and back counted as one distance), at most DETOUR_MIN minutes of driving.
+  const offers=B.offers.map(o=>{const line=pts.map(p=>jit(p,o.id,rad,WATER[key])),cum=[0];for(let i=1;i<line.length;i++)cum.push(cum[i-1]+segKm(line[i-1],line[i])*road);
+    return {...o,line,cum,km:cum[cum.length-1],dep0:c0.now+(city?up10(Math.round((o.dep-c0.now)*0.5)):until(SLOTS[turn.indexOf(o.id)%SLOTS.length])),
+      price_per_km:key==="Brazil"?(+Math.min(SIM_TOP/2,plo+(phi-plo)*((+o.price_per_km-lo)/((hi-lo)||1))).toFixed(dp)*CAR_KM/SIM_TOP).toFixed(5):o.price_per_km};});
+  return GEN[ck]={...B,gen:true,context:{...c0,lat:O[1],lon:O[2],cos:+Math.cos(O[1]*Math.PI/180).toFixed(6)},names,pts,kmh,step,city,cor:!!cor,oi:names.indexOf(O[0]),di:names.indexOf(D[0]),offers};}
+// Point of a route (polyline, with the road km at each vertex) closest to q=[lat,lon]: {lat, lon, km along the route, d metres}.
+function nearest(line,cum,q){const cs=Math.cos(q[0]*Math.PI/180),X=p=>[(p[1]-q[1])*111320*cs,(p[0]-q[0])*111320];let best=null;
+  for(let i=1;i<line.length;i++){const a=X(line[i-1]),b=X(line[i]),vx=b[0]-a[0],vy=b[1]-a[1],L2=vx*vx+vy*vy,t=L2?Math.max(0,Math.min(1,-(a[0]*vx+a[1]*vy)/L2)):0,d=Math.hypot(a[0]+t*vx,a[1]+t*vy);
+    if(!best||d<best.d)best={d,lat:+(line[i-1][0]+t*(line[i][0]-line[i-1][0])).toFixed(6),lon:+(line[i-1][1]+t*(line[i][1]-line[i-1][1])).toFixed(6),km:cum[i-1]+t*(cum[i]-cum[i-1])};}
+  return best;}
+// PERSONAL part, computed on the phone and never sent: for a passenger at pos=[lat,lon] (at = index of a place of the route chosen
+// in the boarding tip, or null), each offer gets its meeting point (plat, plon), the km where the passenger gets on (a) and off (b,
+// the point of the route closest to the destination), the stretch (distance) and the time the car passes the meeting point (dep).
+function personal(J,pos,at){const D=J.pts[J.di],q=at==null?pos:[J.pts[at][1],J.pts[at][2]];
+  return {...J,offers:J.offers.map(o=>{const m=nearest(o.line,o.cum,q),e=nearest(o.line,o.cum,[D[1],D[2]]),a=m.km,b=Math.max(e.km,a+0.1);
+    return {...o,plat:m.lat,plon:m.lon,a,b,distance:(b-a).toFixed(1),dep:o.dep0+Math.round(a/J.kmh*60/J.step)*J.step};})};}
+const G=()=>S&&S.gen?S:null, KMH=()=>G()?G().kmh:80;
+const isJP=()=>!!G();
+// SIMULATED occupancy (the synthetic search has none), a fixed function of data the offer already has: one other passenger per seat
+// taken (CAR_SEATS - free seats); each rides between two places of the driver's route, picked by a hash of the offer id.
+// No detour is simulated any more: the meeting point is on the driver's route by construction.
 const hash=s=>{let h=2166136261;for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619);}return h>>>0;};
-function simOthers(o,r){const N=[0,...r.stops.slice(1).map(s=>s[1]),r.km],P=[];for(let i=0;i<N.length;i++)for(let j=i+1;j<N.length;j++)P.push([N[i],N[j]]);
+function simOthers(o){const N=o.cum,P=[];for(let i=0;i<N.length;i++)for(let j=i+1;j<N.length;j++)P.push([N[i],N[j]]);
   return Array.from({length:Math.max(0,CAR_SEATS-o.seats)},(_,j)=>P[hash(o.id+"#"+j)%P.length]);}
-function simDetour(o,r,k){if(hash(o.id+"d")%3)return 0;const B=DATA.demo.Brazil.context,A=r.stops[k][2]||r.at||[B.lat,B.lon];
-  return Math.min(distM(o,{lat:A[0],lon:A[1],cos:Math.cos(A[0]*Math.PI/180)})/1000,r.kmh*DETOUR_MIN/60);}
-// Price of offer o for a passenger at c who boards at point k of route r (o must be the offer as boarded at k).
-// v3 PREVIEW, group of n people boarding together: they count as n people on board on the same stretch (rule 2.1), and the one detour
-// and the one walking discount are split among them (our own derivation). price = what the group pays, pp = per person. n=1: as in v2.
-function quote(o,c,r,k,n=party){const a=r.stops[k][1],b=r.km,mates=Array.from({length:n-1},()=>[a,b]);
-  const q=fare({c:2*o.price_per_km,a,b,others:[...simOthers(o,r),...mates],det:simDetour(o,r,k),walk:distM(o,c)/1000,share:wOn()?WALK_SHARE:0,dmax:r.kmh*DETOUR_MIN/60});   // the walking discount only for who chose to walk
+// Price of offer o for its stretch a..b (o as returned by personal()).
+// v3 PREVIEW, group of n people boarding together: they count as n people on board on the same stretch (rule 2.1). n=1: as in v2.
+function quote(o,c,n=party){const a=o.a,b=o.b,mates=Array.from({length:n-1},()=>[a,b]);
+  const q=fare({c:2*o.price_per_km,a,b,others:[...simOthers(o),...mates],det:0,walk:0,share:WALK_SHARE});
   if(n<2)return {...q,pp:q.price,n};
   const pp=Math.min(q.solo,Math.max(0,q.base+(q.det-q.off)/n));return {...q,pp,price:pp*n,n,withN:q.withN-(n-1)};}
 // SIMULATED flag "lit pickup point" (2 offers in 5, hash of the offer id). In a real service the platform would publish it with the
 // offers (e.g. from OpenStreetMap lit=yes); the phone never asks an external service.
 const simLit=o=>hash(o.id+"lit")%5<2;
-const reload=()=>{const r=R();S=r?boarded(sim(CITIES[city][1]),board,r):DATA.demo[CITIES[city][1]];base=S.context;byId=new Map(S.offers.map(o=>[o.id,o]));};   // the simulated departures follow the simulated clock
-function setCity(i){city=i;const r=R();if(!r||board>=r.stops.length)board=0;reload();sel=[];chosen=null;
-  $("title").textContent=r?r.name:`From ${CITIES[i][0]}`;
-  $("boardBox").hidden=!r;
-  if(map){map.closePopup();map.fitBounds(S.offers.map(o=>[o.plat,o.plon]),{padding:[24,24]});}}
+// The simulated departures follow the simulated clock and the meeting points follow the passenger: recompute when either changes.
+function reload(){const key=COUNTRIES[cty][1];if(!PLACES[key]){S=DATA.demo[key];base=S.context;}
+  else{const J=gen(key,org,dst);base=J.context;const c=ctx();S=personal(J,[c.lat,c.lon],boardAt);}
+  byId=new Map(S.offers.map(o=>[o.id,o]));}
+const mapFit=()=>{const c=ctx();map.fitBounds([...S.offers.map(o=>[o.plat,o.plon]),[c.lat,c.lon]],{padding:[30,30],maxZoom:16});};   // framed by the meeting points and the passenger
+function setRoute(){boardAt=null;reload();sel=[];chosen=null;focusId=null;const g=G();
+  $("title").textContent=g?`${g.names[g.oi]} → ${g.names[g.di]}`:COUNTRIES[cty][0];
+  $("orgBox").hidden=$("dstBox").hidden=!g;
+  if(map){map.closePopup();mapFit();}}
+const setCountry=i=>{cty=i;org=0;dst=1;setRoute();};
 const POS=[["Here",0,0],["1.5 km north",1500,0],["4 km west",0,-4000]];
 const CLOCK=[["Now",0],["In 2 hours",120],["In 5 hours",300],["Tonight, 20:00",0,20]];   // last one: SIMULATED clock set to 20:00 (v3 preview, shows the night rules)
 const PARTY=["1","2","3"];
@@ -586,7 +643,7 @@ const TAG={R16:["Arrives late","amber"],R18:["Lit pickup","teal"],R9:["Walkable"
 // Simulated clock. ?now=HH:MM fixes it (used for the preview screenshots); otherwise it is the phone's clock.
 const realNow0=(()=>{const d=new Date(),m=/^(\d{1,2}):(\d{2})$/.exec(QS.get("now")||"");if(m)d.setHours(+m[1],+m[2],0,0);d.setSeconds(0,0);return d;})();   // whole minutes, so that simulated departures show round times
 const rn=()=>{const h=CLOCK[clock][2];if(h==null)return realNow0;const d=new Date(realNow0);d.setHours(h,0,0,0);return d;};
-const wOn=()=>walkOn&&!!R(),wLim=()=>wOn()?WALK[walk][1]:Infinity;
+const wOn=()=>walkOn&&!!G(),wLim=()=>wOn()?WALK[walk][1]:Infinity;
 const isNight=m=>m>=1080||m<300;   // 18:00 to 05:00, illustrative (same numbers as rules_context_v3.ru)
 let due=0,party=1,wait=0,rm=false;
 const dueDate=k=>{const d=new Date(simNow());d.setMinutes(0,0,0);if(d<simNow())d.setHours(d.getHours()+1);d.setHours(d.getHours()+DUE_H[k]);return d;};
@@ -608,21 +665,22 @@ const dayShort=d=>d.toLocaleDateString(UI,{day:"numeric",month:"short"});
 // What a card shows about one offer, computed once (also used by the map and the comparison).
 function info(o,c){const D=+o.distance,dur=Math.round(D/KMH()*60),when=new Date(rn().getTime()+(o.dep-base.now)*60000),d=distM(o,c);
   const n=simNow(),t1=new Date(n.getTime()+864e5);
-  const q=isJP()?quote(o,c,R(),board):null;   // sample cities without a simulated route keep km x price per km
+  const q=isJP()?quote(o,c):null;   // sample cities without a simulated route keep km x price per km
   return {D,dur,when,arr:new Date(when.getTime()+dur*60000),left:o.dep-c.now,d,wmin:Math.round(d/83.33),price:q?q.price:o.price_per_km*D*party,pp:q?q.pp:o.price_per_km*D,q,
     day:dayKey(when)===dayKey(n)?null:dayKey(when)===dayKey(t1)?"Tomorrow":dayShort(when)};}
 function fact(icon,...text){const f=el("span","fact"),s=el("span");s.append(...text);f.append(svg(icon),s);return f;}
 function bar(label,v){const b=el("div","bar"),t=el("div","track"),f=el("div","fill");f.style.width=(v*10)+"%";t.append(f);t.setAttribute("aria-hidden","true");b.append(el("span","lbl",label),el("span","val",`${Number(v).toLocaleString(UI,{maximumFractionDigits:1})}/10`),t);return b;}
 function picks(id,list,get,set){const s=$(id),names=list.map(x=>Array.isArray(x)?x[0]:x),sig=names.join("|");
   if(s.dataset.sig!==sig){s.dataset.sig=sig;s.replaceChildren();names.forEach((x,i)=>s.add(new Option(x,String(i))));s.onchange=()=>{set(+s.value);render();updated();};}s.value=String(get());}
-// Best boarding point (walk routes): among the points ahead on the route that are inside the accepted walk and still reachable
-// on foot before at least one car passes, suggest the one that makes the stretch shortest. The saving shown is the median, over the
-// rides, of the fair price from here minus the fair price from that point. The passenger decides.
-function bestStop(c){const r=R(),lim=Math.min(wLim(),rm?RM_WALK:Infinity);if(!r||!r.walk||!isFinite(wLim()))return null;let best=null;
-  const J=sim(CITIES[city][1]);
-  for(let k=board+1;k<r.stops.length;k++){const s=r.stops[k],d=distM({plat:s[2][0],plon:s[2][1]},c),w=Math.round(d/83.33);
-    if(d<=lim&&J.offers.some(o=>o.dep+stopMin(r,k)-c.now>=w))best={k,name:s[0],w};}
-  if(best){const T=boarded(J,best.k,r).offers,sv=S.offers.map((o,i)=>quote(o,c,r,board).price-quote(T[i],c,r,best.k).price).sort((a,b)=>a-b);
+// Boarding tip (only when the passenger chose to walk and the route is a corridor): among the places further on the route, before the
+// destination, that are inside the accepted walk and still reachable on foot before at least one car passes, suggest the one that
+// makes the stretch shortest. The saving shown is the median, over the rides, of the price from the closest point minus the price from
+// that place. The passenger decides; "Board at the closest point" undoes it.
+function bestStop(c){const g=G(),lim=Math.min(wLim(),rm?RM_WALK:Infinity);if(!g||!wOn()||boardAt!=null)return null;let best=null;
+  const J=gen(COUNTRIES[cty][1],org,dst);
+  for(let k=g.oi+1;k<g.di;k++){const s=g.pts[k],d=distM({plat:s[1],plon:s[2]},c),w=Math.round(d/83.33);if(d>lim)continue;
+    const T=personal(J,[c.lat,c.lon],k).offers;if(T.some(o=>o.dep-c.now>=w))best={k,name:s[0].split(",")[0],w,T};}
+  if(best){const sv=S.offers.map((o,i)=>quote(o,c).price-quote(best.T[i],c).price).sort((a,b)=>a-b);
     best.save=sv[Math.floor(sv.length/2)];if(best.save<0.005)return null;}
   return best;}
 // One short comparison against the next ride on the screen, first line under "Why this position?" (explanation by comparison).
@@ -643,7 +701,7 @@ function card(x,nm,c,total,next){
   w.append(tm,inn);
   p.append(el("div","eur",money(f.price,2)));
   if(party>1)p.append(el("div","ppk",`${party} × ${money(f.pp,2)}`));   // group: total on top, per person below, no extra words
-  else if(isJP()&&board>0)p.append(el("div","ppk",`for ${nf(f.D)} km`));
+  else if(f.D<o.km*0.9)p.append(el("div","ppk",`for ${nf(f.D)} km`));   // a stretch of the driver's trip
   // at most one short line about the price; the calculation itself stays behind the scenes.
   // CARD_LINE=false moves that line from the card into "Why this position?" (the list then shows the price only).
   const pl=!f.q?null:f.q.detKm>=0.05?`Driver detours ${nf(f.q.detKm,1)} km`:f.q.withN?`Shared with ${f.q.withN} rider${f.q.withN>1?"s":""}`:null;
@@ -668,7 +726,7 @@ function card(x,nm,c,total,next){
   det.append(el("p","why",`Position ${x.pub+1} of ${total}.`),el("p","why",plainWhy(row.get("rationale").value)));
   for(const [ru,la] of ns)det.append(el("p","why",LAB?`${ru}: ${la}.`:`For you: ${la}${ru==="R18"?" (simulated)":""}.`));
   const trip=el("p","why");trip.append(el("span",null,`${nf(f.D)} km · about ${hm(f.dur)}.`));
-  if(isJP()&&board>0)trip.append(" ",el("span",null,`Whole trip ${money(fare({c:2*o.price_per_km,a:0,b:R().km,others:simOthers(o,R())}).price,2)}.`));
+  if(f.D<o.km*0.9)trip.append(" ",el("span",null,`Whole trip ${money(fare({c:2*o.price_per_km,a:0,b:o.km,others:simOthers(o),share:0}).price,2)}.`));
   if(pl&&!CARD_LINE)trip.append(" ",el("span",null,pl+"."));
   det.append(trip);
   
@@ -700,12 +758,28 @@ function access(o,c,group){
   if(group===1)return {label:`car ${cmin} min`+(hasFare?` (+${money(fare,2)})`:" (enter a fare to add its cost)"),extra:hasFare?fare:0};
   return {label:"cannot reach in time",extra:0};
 }
+// Accessible combobox (WAI-ARIA 1.2 list autocomplete) over the offline list of places: type to filter (accents ignored), arrows and
+// Enter or a tap to choose, Escape or leaving the field keeps the previous place.
+const norm=t=>t.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
+function combo(id,set,get){const inp=$(id),ul=$(id+"L");let act=-1,items=[];
+  const names=()=>PLACES[COUNTRIES[cty][1]].map(p=>p[0]);
+  const close=()=>{ul.hidden=true;inp.setAttribute("aria-expanded","false");inp.removeAttribute("aria-activedescendant");act=-1;};
+  const mark=k=>{act=k;[...ul.children].forEach((li,i)=>li.setAttribute("aria-selected",String(i===k)));if(k>=0){inp.setAttribute("aria-activedescendant",ul.children[k].id);ul.children[k].scrollIntoView({block:"nearest"});}};
+  const choose=i=>{close();inp.value=names()[i];set(i);render();updated();};
+  const show=q=>{const n=norm(q.trim());items=names().map((x,i)=>[x,i]).filter(([x])=>!n||norm(x).includes(n));
+    ul.replaceChildren(...items.map(([x,i],k)=>{const li=el("li",null,x);li.id=id+"o"+k;li.setAttribute("role","option");li.setAttribute("aria-selected","false");li.onpointerdown=e=>{e.preventDefault();choose(i);};return li;}));
+    ul.hidden=!items.length;inp.setAttribute("aria-expanded",String(items.length>0));act=-1;inp.removeAttribute("aria-activedescendant");};
+  inp.onfocus=()=>{inp.select();show("");};inp.onclick=()=>{if(ul.hidden){inp.select();show("");}};inp.oninput=()=>show(inp.value);
+  inp.onblur=()=>{close();inp.value=names()[get()];};
+  inp.onkeydown=e=>{if(e.key==="ArrowDown"||e.key==="ArrowUp"){e.preventDefault();if(ul.hidden)show("");if(items.length)mark((act+(e.key==="ArrowDown"?1:items.length-1)+(act<0&&e.key==="ArrowUp"?1:0))%items.length);}
+    else if(e.key==="Enter"){e.preventDefault();if(!ul.hidden&&items.length)choose(items[Math.max(act,0)][1]);}
+    else if(e.key==="Escape"){close();inp.value=names()[get()];}};}
 function render(){
   picks("order",ORDER.map(i=>MODES[i]),()=>ORDER.indexOf(mode),i=>mode=ORDER[i]);
   $("fareBox").hidden=mode!==PERSONAL;
-  picks("city",CITIES,()=>city,i=>{board=0;setCity(i);}); picks("board",R()?R().stops:[["-"]],()=>board,i=>{board=i;setCity(city);});
-  picks("walk",WALK,()=>walk,i=>walk=i); $("walkRow").hidden=!R();$("walkBox").hidden=!wOn();$("walkOn").setAttribute("aria-checked",String(wOn()));$("walkS").textContent=wOn()?"Yes":"No";
-  picks("pos",POS,()=>pos,i=>pos=i); picks("clock",CLOCK,()=>clock,i=>{clock=i;reload();});
+  picks("cty",COUNTRIES,()=>cty,setCountry); for(const k of ["org","dst"])if(document.activeElement!==$(k))$(k).value=G()?PLACES[COUNTRIES[cty][1]][k==="org"?org:dst][0]:"";
+  picks("walk",WALK,()=>walk,i=>walk=i); $("walkRow").hidden=!G();$("walkBox").hidden=!wOn();$("walkOn").setAttribute("aria-checked",String(wOn()));$("walkS").textContent=wOn()?"Yes":"No";
+  picks("pos",POS,()=>pos,i=>{pos=i;reload();}); picks("clock",CLOCK,()=>clock,i=>{clock=i;reload();});
   picks("due",DUE_H.map((h,k)=>h==null?"Any time":hhmm(dueDate(k))),()=>due,i=>due=i); picks("party",PARTY,()=>party-1,i=>party=i+1);
   picks("wait",WAIT,()=>wait,i=>wait=i); $("rmOn").setAttribute("aria-checked",String(rm));$("rmS").textContent=rm?"Yes":"No";
   const dt=el("span");dt.append(el("span",null,"Today"),`, ${hhmm(simNow())}`);const sn=simNow(),night=isNight(sn.getHours()*60+sn.getMinutes());
@@ -742,7 +816,8 @@ function render(){
   if(rows.length<all){const why=[];if(hid.R23)why.push(`pickup more than ${WALK[walk][0]} away`);if(hid.R17)why.push(`after dark, pickup more than ${fmtDist(lim/2)} away`);if(hid.R25)why.push(`pickup more than ${fmtDist(RM_WALK)} away`);if(hid.R24)why.push(`wait over ${WAIT[wait][0]}`);if(hid.R22)why.push(`fewer than ${party} seats`);
     $("wnoteT").textContent=rows.length?`${all-rows.length} ride${all-rows.length>1?"s":""} hidden: ${why.join("; ")}.`:"No ride with these choices.";}
   const bs=bestStop(c);$("tip").hidden=!bs;
-  if(bs){$("tipT").textContent=`Walk ${bs.w} min to ${bs.name}: ${money(bs.save,2)} less.`;$("tipGo").textContent=`Board at ${bs.name}`;$("tipGo").onclick=()=>{board=bs.k;setCity(city);render();updated();$("board").focus();};}
+  if(bs){$("tipT").textContent=`Walk ${bs.w} min to ${bs.name}: ${money(bs.save,2)} less.`;$("tipGo").textContent=`Board at ${bs.name}`;$("tipGo").onclick=()=>{boardAt=bs.k;reload();render();updated();$("tipGo").focus();};}
+  else if(boardAt!=null&&G()){$("tip").hidden=false;$("tipT").textContent=`Boarding at ${G().names[boardAt].split(",")[0]}.`;$("tipGo").textContent="Board at the closest point";$("tipGo").onclick=()=>{boardAt=null;reload();render();updated();$("tipGo").focus();};}
   
   rows.forEach((x,i)=>x.no=i+1);
   view={rows,c,nm,r,v3,hid};
@@ -766,8 +841,8 @@ function compare(){
   $("cmpW").replaceChildren(el("span",null,`Ride ${a.no} comes first.`));
   if(LAB)$("cmpW").append(" ",el("span",null,`Difference by part: comfort ${d[0][1]}, price ${d[1][1]}, booking ${d[2][1]}.`));
 }
-$("wAll").onclick=()=>{const w=wOn();walkOn=false;party=1;wait=0;rm=false;render();updated();(w?$("walkOn"):$("more").querySelector("summary")).focus();};   // undo the choices that hide rides (the hard constraints)
-$("walkOn").onclick=()=>{walkOn=!walkOn;render();updated();};
+$("wAll").onclick=()=>{walkOn=false;boardAt=null;party=1;wait=0;rm=false;reload();render();updated();$("more").querySelector("summary").focus();};   // undo the choices that hide rides (the hard constraints)
+$("walkOn").onclick=()=>{walkOn=!walkOn;if(!walkOn&&boardAt!=null){boardAt=null;reload();}render();updated();};
 $("rmOn").onclick=()=>{rm=!rm;render();updated();};
 $("cmpX").onclick=()=>{sel=[];render();toast("Closed");};
 $("toast").classList.remove("on");
@@ -780,28 +855,42 @@ async function showMap(){
   catch(e){$("mapErr").hidden=false;return;}
   map=L.map($("map"));
   L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'}).on("tileerror",()=>{$("mapErr").hidden=false;}).addTo(map);
-  map.fitBounds(S.offers.map(o=>[o.plat,o.plon]),{padding:[24,24]});     // framed by the offers, not by the passenger
-  layer=L.layerGroup().addTo(map);
+  const wp=map.createPane("walk");wp.style.zIndex=650;wp.style.pointerEvents="none";   // the walking line stays visible above the numbered markers
+  mapFit();
+  routeL=L.layerGroup().addTo(map);layer=L.layerGroup().addTo(map);
   drawMap();
 }
 function drawMap(){
   if(!map||!layer||!view)return;
-  layer.clearLayers();
+  layer.clearLayers();marks.clear();
   [...view.rows].reverse().forEach(x=>{
     const id=local(x.row),o=x.o,ns=view.nm.get(id)||[],ru=ns.map(n=>n[0]);
     const cls=ru.includes("R12")?"miss":ru.includes("R11")?"soon":ru.includes("R9")?"walk":"";
-    const pop=el("div","pop");pop.append(el("b",null,`Ride ${x.no}`),el("div",null,`${hhmm(x.f.when)} → ${hhmm(x.f.arr)} · ${money(x.f.price,2)}`),el("div",null,`${R()?R().stops[board][0]+" · ":""}${fmtDist(x.f.d)} to pickup`));   // plain name of the boarding point, the same as in "Where you board"
-    L.marker([o.plat,o.plon],{title:`Ride ${x.no}`,alt:`Ride ${x.no}`,icon:L.divIcon({className:"",html:`<div class="pinbox"><div class="pin ${cls}"><span>${x.no}</span></div></div>`,iconSize:[48,48]})}).bindPopup(pop,{offset:[0,-8]}).addTo(layer);
+    const pop=el("div","pop");pop.append(el("b",null,`Ride ${x.no}`),el("div",null,`${hhmm(x.f.when)} → ${hhmm(x.f.arr)} · ${money(x.f.price,2)}`),el("div",null,`${fmtDist(x.f.d)} to pickup`));
+    marks.set(id,L.marker([o.plat,o.plon],{title:`Ride ${x.no}`,alt:`Ride ${x.no}`,icon:L.divIcon({className:"",html:`<div class="pinbox"><div class="pin ${cls}"><span>${x.no}</span></div></div>`,iconSize:[48,48]})}).bindPopup(pop,{offset:[0,-8]}).on("click",()=>{focusId=id;drawFocus();}).addTo(layer));
   });
   const me=el("div","pop");me.append(el("b",null,"You (simulated)"));
   L.marker([view.c.lat,view.c.lon],{title:"You",alt:"You",zIndexOffset:1000,icon:L.divIcon({className:"",html:'<div class="pinbox"><div class="pin me"></div></div>',iconSize:[48,48]})}).bindPopup(me).addTo(layer);
+  drawFocus();
 }
+// One ride at a time (the one tapped on the map, else the chosen one, else the first of the list): the driver's route as a line, the
+// meeting point with a text label, and a dotted walking line from the passenger to it. The same facts are written under the map.
+// Straight lines between simulated points: no routing service is asked; the map images are the only thing loaded from outside.
+function drawFocus(){if(!routeL||!view)return;routeL.clearLayers();
+  const x=view.rows.find(x=>local(x.row)===focusId)||view.rows.find(x=>local(x.row)===chosen)||view.rows[0];
+  $("mapT").textContent=x?`Ride ${x.no}: ${x.f.wmin} min on foot to the meeting point.`:"";if(!x)return;const o=x.o,c=view.c;
+  for(const [id,m] of marks){const on=id===local(x.row);m.setZIndexOffset(on?900:0);const e=m.getElement();if(e)e.querySelector(".pin").classList.toggle("foc",on);}
+  if(o.line)L.polyline(o.line,{className:"rline",weight:5,interactive:false}).addTo(routeL);
+  L.polyline([[c.lat,c.lon],[o.plat,o.plon]],{className:"wline",weight:4,dashArray:"1 9",interactive:false,pane:"walk"}).addTo(routeL);
+  L.marker([o.plat,o.plon],{interactive:false,keyboard:false,zIndexOffset:2000,icon:L.divIcon({className:"",html:`<div class="mlabel"><span>Meeting point, ride ${x.no}</span></div>`,iconSize:[0,0]})}).addTo(routeL);}
 const TABS=[["list","Rides",'<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>'],["map","Map",'<path d="M12 21s7-6 7-11a7 7 0 10-14 0c0 5 7 11 7 11z"/><circle cx="12" cy="10" r="2.500"/>'],["check","Check the order",'<path d="M12 3l8 3v6c0 5-3.500 8-8 9-4.500-1-8-4-8-9V6z"/><path d="M8.500 12l2.500 2.500 4.500-5"/>'],["test","Speed",'<path d="M12 14l4-4"/><path d="M4 18a9 9 0 1116 0"/>']];
 const VIS=()=>TABS.filter(t=>LAB||t[0]!=="test");
 function nav(){$("nav").style.setProperty("--n",VIS().length);$("nav").replaceChildren(...VIS().map(([k,l,d])=>{const b=el("button");if(k===tab)b.setAttribute("aria-current","page");b.append(svg(d),l);b.onclick=()=>{tab=k;for(const [x] of TABS)$("t-"+x).hidden=x!==tab;document.querySelector(".picks").hidden=tab!=="list";nav();if(k==="map")showMap();if(k==="check")fareTrip();compare();window.scrollTo(0,0);};return b;}));}
 // With a context, the server also runs R9-R13 (the server mode of the speed test sends the position).
 // Without one, only public offer data is sent: this is what the ranking check uses.
-const body=(q,c)=>{const L=q.offers.map(o=>({id:o.id.slice(5),market:q.market,seats:o.seats,booking:o.booking,price_per_km:+o.price_per_km,distance:+o.distance,plat:o.plat,plon:o.plon,dep:o.dep}));return JSON.stringify(c?{context:c,listings:L}:L);};
+// For a generated search the meeting point, the stretch and the passing time are personal (they follow the passenger's position), so
+// the PUBLIC values go instead: the start of the driver's route, the whole trip and the driver's departure. The grades use none of them.
+const body=(q,c)=>{const L=q.offers.map(o=>({id:o.id.slice(5),market:q.market,seats:o.seats,booking:o.booking,price_per_km:+o.price_per_km,...(o.line?{distance:+o.km.toFixed(1),plat:o.line[0][0],plon:o.line[0][1],dep:o.dep0}:{distance:+o.distance,plat:o.plat,plon:o.plon,dep:o.dep})}));return JSON.stringify(c?{context:c,listings:L}:L);};
 async function server(q,c){const b=body(q,c),t=performance.now();const r=await fetch("rank",{method:"POST",headers:{"Content-Type":"application/json"},body:b});const txt=await r.text();if(!r.ok)throw new Error(txt);const ms=performance.now()-t;
   const e=performance.getEntriesByName(new URL("rank",location.href).href).at(-1);const st=e&&e.serverTiming&&e.serverTiming.find(x=>x.name==="rank");
   return{ms,proc:st?st.duration:null,up:b.length,down:txt.length,json:JSON.parse(txt)};}
@@ -911,9 +1000,11 @@ document.addEventListener("keydown",e=>{if($("welcome").hidden)return;if(e.key==
 $("welcome").addEventListener("click",e=>{if(e.target===$("welcome"))$("wGo").click();});
 if(!store.get("cc_welcome"))welcome(true);
 nav();
-setCity(/^pt/i.test(document.documentElement.lang)?0:2);
+combo("org",i=>{if(i===dst)dst=org;org=i;setRoute();},()=>org);combo("dst",i=>{if(i===org)org=dst;dst=i;setRoute();},()=>dst);
+setCountry(/^pt/i.test(document.documentElement.lang)?0:1);
 render();
-window.__test={runV3,simLit,distM,ctx,isNight,get S(){return S},get view(){return view},set:(o)=>{if('walk' in o)walk=o.walk;if('walkOn' in o)walkOn=o.walkOn;if('pos' in o)pos=o.pos;if('clock' in o)clock=o.clock;if('due' in o)due=o.due;if('party' in o)party=o.party;if('board' in o)board=o.board;if('mode' in o)mode=o.mode;if('wait' in o)wait=o.wait;if('rm' in o)rm=o.rm;},WALK,WAIT,RM_WALK,HARD,SOFT,SLOTS,stopMin,CITIES,DATA,ROUTES,CAR_KM,CAR_SEATS,WALK_SHARE,DETOUR_MIN,sim,boarded,fare,quote,simOthers,simDetour,run,server,local,setCity,render};
+window.__test={runV3,simLit,distM,ctx,isNight,get S(){return S},get view(){return view},set:(o)=>{if('walk' in o)walk=o.walk;if('walkOn' in o)walkOn=o.walkOn;if('pos' in o)pos=o.pos;if('clock' in o)clock=o.clock;if('due' in o)due=o.due;if('party' in o)party=o.party;if('mode' in o)mode=o.mode;if('wait' in o)wait=o.wait;if('rm' in o)rm=o.rm;if('cty' in o)cty=o.cty;if('org' in o)org=o.org;if('dst' in o)dst=o.dst;if('boardAt' in o)boardAt=o.boardAt;},
+  WALK,WAIT,RM_WALK,HARD,SOFT,SLOTS,COUNTRIES,PLACES,CORRIDORS,DATA,CAR_KM,CAR_SEATS,WALK_SHARE,gen,personal,nearest,G,fare,quote,simOthers,run,server,body,local,reload,setRoute,setCountry,render};
 </script>
 <script>(function(){const s=document.getElementById("langSel");if(!s)return;const q=new URLSearchParams(location.search).get("lang");let st=null;try{st=localStorage.getItem("lang")}catch(e){}
 s.value=(q||st||navigator.language||"en").toLowerCase().startsWith("pt")?"pt":"en";

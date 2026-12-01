@@ -316,6 +316,15 @@ nav button{white-space:normal}
 .picks.in{margin:2px 0 6px}
 .meta .fact{gap:4px}
 .wnote:has(.action[hidden]) p{margin:0}
+/* walking is an opt-in (author feedback 01/12/2026): a switch, off by default; the distance choice appears only when it is on */
+.pick.sw{display:flex;align-items:center;justify-content:space-between;gap:12px}.pick.sw>span{margin:0 0 0 2px;flex:1 1 auto;min-width:0}
+.pick.sw button{flex:none;display:inline-flex;align-items:center;gap:8px;min-height:48px;min-width:48px;padding:0 12px 0 8px;border-radius:999px;border:1.5px solid var(--ctl);background:var(--card);color:var(--ink);font:inherit;font-weight:600}
+.pick.sw button i{width:40px;height:24px;border-radius:999px;background:var(--slate);position:relative;flex:none}
+.pick.sw button i::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:var(--card);transition:left .15s}
+.pick.sw button[aria-checked="true"] i{background:var(--brand-t)}.pick.sw button[aria-checked="true"] i::after{left:19px}
+@media (prefers-reduced-motion:reduce){.pick.sw button i::after{transition:none}}
+.pick[hidden]{display:none}
+.picks:has(#boardBox[hidden]) #clockBox{grid-column:1/-1}
 </style>
 </head>
 <body>
@@ -324,16 +333,17 @@ nav button{white-space:normal}
   <h1 id="title" class="sr">Rides</h1>
   <p class="meta" id="meta"></p>
   <div class="picks">
-    <label class="pick wide"><span>Route</span><select id="city"></select></label>
     <label class="pick" id="boardBox"><span>Where you board</span><select id="board"></select></label>
-    <label class="pick"><span>How far you walk</span><select id="walk"></select></label>
-    <label class="pick"><span>When you leave</span><select id="clock"></select></label>
-    <label class="pick"><span>Arrive by</span><select id="due"></select></label>
-    <details class="more" id="more"><summary>More options</summary><div class="picks in">
-      <label class="pick"><span>How many people</span><select id="party"></select></label>
-      <label class="pick"><span>Where you are</span><select id="pos"></select></label>
-    </div></details>
+    <label class="pick" id="clockBox"><span>When you leave</span><select id="clock"></select></label>
+    <div class="pick wide sw" id="walkRow"><span id="walkQ">Walk to pay less?</span><button type="button" id="walkOn" role="switch" aria-checked="false" aria-labelledby="walkQ"><i aria-hidden="true"></i><span id="walkS" aria-hidden="true">No</span></button></div>
+    <label class="pick wide inline" id="walkBox" hidden><span>How far?</span><select id="walk"></select></label>
     <label class="pick wide inline"><span>Sort by</span><select id="order"></select></label>
+    <details class="more" id="more"><summary>More options</summary><div class="picks in">
+      <label class="pick wide"><span>Route</span><select id="city"></select></label>
+      <label class="pick"><span>Arrive by</span><select id="due"></select></label>
+      <label class="pick"><span>How many people</span><select id="party"></select></label>
+      <label class="pick wide"><span>Where you are</span><select id="pos"></select></label>
+    </div></details>
   </div>
 </div></header>
 <main class="wrap">
@@ -343,7 +353,7 @@ nav button{white-space:normal}
       <label>base <input id="fBase" inputmode="decimal" size="4" placeholder="0"></label> <label>+ per km <input id="fKm" inputmode="decimal" size="4" placeholder="0"></label></div>
     <div class="tip" id="tip" hidden><p id="tipT"></p><button class="action" id="tipGo"></button></div>
     
-    <div class="wnote" id="wnote" hidden><p id="wnoteT"></p><button class="action ghost" id="wAll">Show all rides</button></div>
+    <div class="wnote" id="wnote" hidden><p id="wnoteT"></p><button class="action ghost" id="wAll">Show all</button></div>
     <ul id="list"></ul></section>
   <section class="tab" id="t-map" hidden aria-labelledby="h-map"><h2 class="sr" id="h-map">Map</h2>
     <p class="sr">The map is optional. The same rides are in the list.</p>
@@ -383,7 +393,7 @@ nav button{white-space:normal}
   <h2 id="wT">Welcome</h2>
   <p class="sim">Simulated rides. Nothing is booked. Your position stays on this phone.</p>
   <ol>
-    <li>Pick your boarding point and walk limit.</li>
+    <li>Pick your boarding point.</li>
     <li>Compare time, price and walk.</li>
     <li>Choose a ride.</li>
   </ol>
@@ -409,7 +419,7 @@ if(!LAB)document.querySelectorAll(".panel.lab").forEach(x=>x.hidden=true);
 const store={get:k=>{try{return localStorage.getItem(k);}catch(e){return null;}},set:(k,v)=>{try{localStorage.setItem(k,v);}catch(e){}}};
 // One polite live region: the toast is what screen readers hear and what sighted users see.
 let toastT=null;function toast(msg){const t=$("toast");t.textContent=msg;t.classList.add("on");clearTimeout(toastT);toastT=setTimeout(()=>{t.classList.remove("on");},3000);}
-const updated=()=>toast(`List updated, ${view?view.rows.length:S.offers.length} rides`);
+const updated=()=>{const n=view?view.rows.length:S.offers.length;toast(n?`List updated, ${n} ride${n>1?"s":""}`:"No ride with these choices");};
 let map=null,layer=null;
 const local=r=>r.get("offer").value.split("#")[1];
 
@@ -458,13 +468,24 @@ let city=0,S,base,byId,board=0;
 //  2.2 Walking to the pickup spares the driver a detour: the passenger gets WALK_SHARE of the cost of the detour avoided.
 //  2.3 If the driver leaves the route to pick the passenger up, the cost of those km is added to that passenger's price.
 //  2.4 Cap: never more than the cost of driving the same stretch alone (car cost per km x stretch km).
+// CAR_KM = R$ 0.51 per km (about US$ 0.10 at R$ 5.25 per dollar): FUEL ONLY, documented on 01/12/2026. Formula: price of a litre / km per litre.
+//   price:       R$ 6.50 per litre, plain mean of the 17,963 pump prices of regular petrol ("GASOLINA") collected from 02 to 27/11/2026
+//                all over Brazil. ANP, Serie Historica de Precos de Combustiveis, file "ultimas-4-semanas-gasolina-etanol.csv",
+//                https://www.gov.br/anp/pt-br/centrais-de-conteudo/dados-abertos/serie-historica-de-precos-de-combustiveis
+//   consumption: 12.8 km per litre on petrol, combined city and road, median of the 271 flex-fuel combustion models read from the
+//                Inmetro table "Programa Brasileiro de Etiquetagem Veicular, Tabela Ano 2026" (updated 14/08/2026),
+//                https://www.gov.br/inmetro/pt-br/assuntos/regulamentacao/avaliacao-da-conformidade/programa-brasileiro-de-etiquetagem/tabelas-de-eficiencia-energetica/veiculos-automotivos-pbe-veicular
+//   6.50 / 12.8 = 0.508, rounded to 0.51. Tyres, maintenance, depreciation and tolls are NOT included (no official source found).
+//   It is the highest car cost per km a simulated driver declares.
 // SIMULATION PARAMETERS (prototype choices, no published source):
-//  CAR_KM      highest car cost per km a simulated driver declares (R$ 0.70). Each offer's car cost per km is twice its
-//              price per km, so a passenger alone with the driver pays exactly the offer's price per km, as before.
+//  SIM_TOP     0.70, the old unsourced top. Kept only as the SHAPE of the simulated spread (lo and hi of each route below were
+//              written against it); every simulated price per km is multiplied by CAR_KM / SIM_TOP, so the order of the offers,
+//              their ties and therefore their grades are exactly the ones of before. Each offer's car cost per km is twice its
+//              price per km, so a passenger alone with the driver pays exactly the offer's price per km.
 //  CAR_SEATS   passenger seats of every simulated car; seats taken = CAR_SEATS - free seats of the offer.
 //  WALK_SHARE  share of the avoided detour cost that goes to the passenger (0.5; the driver keeps the other half as time and km not driven).
 //  DETOUR_MIN  longest detour a driver makes, in minutes at the route speed (5 min); also the most a walk can "avoid".
-const CAR_KM=0.70,CAR_SEATS=4,WALK_SHARE=0.5,DETOUR_MIN=5,CARD_LINE=false;   // v3: the short price line lives under "Why this position?"
+const CAR_KM=0.51,SIM_TOP=0.70,CAR_SEATS=4,WALK_SHARE=0.5,DETOUR_MIN=5,CARD_LINE=false;   // v3: the short price line lives under "Why this position?"
 /*FARE-BEGIN (pure function, also loaded by /home/user/app_v2_testes/preco_justo.js)*/
 // t = {c: car cost per km, a,b: km where the passenger gets on and off, others: [[a,b],...] stretches of the other passengers,
 //      det: km the driver leaves the route for this passenger, walk: km the passenger walks to the pickup,
@@ -486,7 +507,7 @@ function sim(key){if(SIM[key])return SIM[key];const r=ROUTES[key],B=DATA.demo.Br
   const lo=ps[0],hi=ps[ps.length-1],c0=B.context,K=r.K;   // simulated pickups moved closer so the walking times look realistic
   const lat=r.at?r.at[0]:c0.lat,lon=r.at?r.at[1]:c0.lon,ctx=r.at?{...c0,lat,lon,cos:+Math.cos(lat*Math.PI/180).toFixed(6)}:c0;
   return SIM[key]={...B,context:ctx,offers:B.offers.map(o=>({...o,plat:+(lat+(o.plat-c0.lat)*K).toFixed(6),plon:+(lon+(o.plon-c0.lon)*K).toFixed(6),distance:String(r.km),
-    dep:c0.now+Math.round((o.dep-c0.now)*r.t),price_per_km:Math.min(CAR_KM/2,r.lo+(r.hi-r.lo)*((+o.price_per_km-lo)/((hi-lo)||1))).toFixed(r.dp)}))};}
+    dep:c0.now+Math.round((o.dep-c0.now)*r.t),price_per_km:(+Math.min(SIM_TOP/2,r.lo+(r.hi-r.lo)*((+o.price_per_km-lo)/((hi-lo)||1))).toFixed(r.dp)*CAR_KM/SIM_TOP).toFixed(5)}))};}
 function boarded(J,k,r){const b=r.stops[k];if(!b[2])return J;const c0=J.context,lat=b[2][0],lon=b[2][1];
   const ctx=r.walk?c0:{...c0,lat,lon,cos:+Math.cos(lat*Math.PI/180).toFixed(6)};
   return {...J,context:ctx,offers:J.offers.map(o=>({...o,distance:String(r.km-b[1]),dep:o.dep+Math.round(b[1]/r.kmh*60),
@@ -505,7 +526,7 @@ function simDetour(o,r,k){if(hash(o.id+"d")%3)return 0;const B=DATA.demo.Brazil.
 // v3 PREVIEW, group of n people boarding together: they count as n people on board on the same stretch (rule 2.1), and the one detour
 // and the one walking discount are split among them (our own derivation). price = what the group pays, pp = per person. n=1: as in v2.
 function quote(o,c,r,k,n=party){const a=r.stops[k][1],b=r.km,mates=Array.from({length:n-1},()=>[a,b]);
-  const q=fare({c:2*o.price_per_km,a,b,others:[...simOthers(o,r),...mates],det:simDetour(o,r,k),walk:distM(o,c)/1000,share:WALK_SHARE,dmax:r.kmh*DETOUR_MIN/60});
+  const q=fare({c:2*o.price_per_km,a,b,others:[...simOthers(o,r),...mates],det:simDetour(o,r,k),walk:distM(o,c)/1000,share:wOn()?WALK_SHARE:0,dmax:r.kmh*DETOUR_MIN/60});   // the walking discount only for who chose to walk
   if(n<2)return {...q,pp:q.price,n};
   const pp=Math.min(q.solo,Math.max(0,q.base+(q.det-q.off)/n));return {...q,pp,price:pp*n,n,withN:q.withN-(n-1)};}
 // SIMULATED flag "lit pickup point" (2 offers in 5, hash of the offer id). In a real service the platform would publish it with the
@@ -519,15 +540,19 @@ const POS=[["Here",0,0],["1.5 km north",1500,0],["4 km west",0,-4000]];
 const CLOCK=[["Now",0],["In 2 hours",120],["In 5 hours",300],["Tonight, 20:00",0,20]];   // last one: SIMULATED clock set to 20:00 (v3 preview, shows the night rules)
 const PARTY=["1","2","3"];
 const DUE_H=[null,2,4,6];   // "Arrive by": no deadline, or the next full hour plus 2, 4, 6 hours
-const WALK=[["Any distance",Infinity],["500 m",500],["1 km",1000],["3 km",3000],["5 km",5000]];
+// Walking is the passenger's choice, off by default (author feedback 01/12/2026). Off: no walk limit, no boarding tip, no walking
+// discount; the walking time to the pickup stays on the card as information. On: "How far?" (1, 3 or 5 km; 3 km by default) becomes the
+// declared walk limit (rule R23), and the tip and the discount apply. Only on the two simulated routes.
+const WALK=[["1 km",1000],["3 km",3000],["5 km",5000]];
 const TAG={R16:["Arrives late","amber"],R18:["Lit pickup","teal"],R9:["Walkable","teal"],R10:["Far pickup","slate"],R11:["Leaves soon","amber"],R12:["Too late on foot","red"],R13:["Only by car","amber"]};
 // Simulated clock. ?now=HH:MM fixes it (used for the preview screenshots); otherwise it is the phone's clock.
 const realNow0=(()=>{const d=new Date(),m=/^(\d{1,2}):(\d{2})$/.exec(QS.get("now")||"");if(m)d.setHours(+m[1],+m[2],0,0);return d;})();
 const rn=()=>{const h=CLOCK[clock][2];if(h==null)return realNow0;const d=new Date(realNow0);d.setHours(h,0,0,0);return d;};
+const wOn=()=>walkOn&&!!R(),wLim=()=>wOn()?WALK[walk][1]:Infinity;
 const isNight=m=>m>=1080||m<300;   // 18:00 to 05:00, illustrative (same numbers as rules_context_v3.ru)
 let due=0,party=1;
 const dueDate=k=>{const d=new Date(simNow());d.setMinutes(0,0,0);if(d<simNow())d.setHours(d.getHours()+1);d.setHours(d.getHours()+DUE_H[k]);return d;};
-let pos=0,clock=0,walk=0,sel=[],chosen=null,last=null,view=null,tab="list",mode=0;
+let pos=0,clock=0,walk=1,walkOn=false,sel=[],chosen=null,last=null,view=null,tab="list",mode=0;
 // Sort options. "Recommended" is the public order (same for everyone, checkable); the others only reorder it on this phone.
 const MODES=["Recommended","Earliest","Cheapest","Closest","Total cost","Arrives first"],PERSONAL=4,ARRIVAL=5;   // "Total cost" (personal view, CQ7) only with ?lab=1; "Arrives first" appended (v3) so PERSONAL keeps its index
 const ORDER=LAB?[0,1,5,2,3,4]:[0,1,5,2,3];
@@ -555,7 +580,7 @@ function picks(id,list,get,set){const s=$(id),names=list.map(x=>Array.isArray(x)
 // Best boarding point (walk routes): among the points ahead on the route that are inside the accepted walk and still reachable
 // on foot before at least one car passes, suggest the one that makes the stretch shortest. The saving shown is the median, over the
 // rides, of the fair price from here minus the fair price from that point. The passenger decides.
-function bestStop(c){const r=R(),lim=WALK[walk][1];if(!r||!r.walk||!isFinite(lim))return null;let best=null;
+function bestStop(c){const r=R(),lim=wLim();if(!r||!r.walk||!isFinite(lim))return null;let best=null;
   const J=sim(CITIES[city][1]);
   for(let k=board+1;k<r.stops.length;k++){const s=r.stops[k],d=distM({plat:s[2][0],plon:s[2][1]},c),w=Math.round(d/83.33);
     if(d<=lim&&J.offers.some(o=>o.dep+Math.round(s[1]/r.kmh*60)-c.now>=w))best={k,name:s[0],w};}
@@ -632,13 +657,14 @@ function render(){
   picks("order",ORDER.map(i=>MODES[i]),()=>ORDER.indexOf(mode),i=>mode=ORDER[i]);
   $("fareBox").hidden=mode!==PERSONAL;
   picks("city",CITIES,()=>city,i=>{board=0;setCity(i);}); picks("board",R()?R().stops:[["-"]],()=>board,i=>{board=i;setCity(city);});
-  picks("walk",WALK,()=>walk,i=>walk=i); picks("pos",POS,()=>pos,i=>pos=i); picks("clock",CLOCK,()=>clock,i=>clock=i);
+  picks("walk",WALK,()=>walk,i=>walk=i); $("walkRow").hidden=!R();$("walkBox").hidden=!wOn();$("walkOn").setAttribute("aria-checked",String(wOn()));$("walkS").textContent=wOn()?"Yes":"No";
+  picks("pos",POS,()=>pos,i=>pos=i); picks("clock",CLOCK,()=>clock,i=>clock=i);
   picks("due",DUE_H.map((h,k)=>h==null?"Any time":hhmm(dueDate(k))),()=>due,i=>due=i); picks("party",PARTY,()=>party-1,i=>party=i+1);
   const dt=el("span");dt.append(el("span",null,"Today"),`, ${hhmm(simNow())}`);const sn=simNow(),night=isNight(sn.getHours()*60+sn.getMinutes());
   $("meta").replaceChildren(dt," · ",...(night?[fact(I.moon,"Night")," · "]:[]),el("span",null,party>1?`${party} passengers`:"1 passenger")," ",el("span","badge",S.source==="registry"?"Partly simulated":"Simulated"));
   const c=ctx(), r=run(S,c); last=r;
   // v3 preview facts and rules (after the published ones; see runV3)
-  const lim=WALK[walk][1],mod=o=>{const w=new Date(rn().getTime()+(o.dep-base.now)*60000);return w.getHours()*60+w.getMinutes();};
+  const lim=wLim(),mod=o=>{const w=new Date(rn().getTime()+(o.dep-base.now)*60000);return w.getHours()*60+w.getMinutes();};
   const v3=runV3(r.st,S,{arr:o=>o.dep+Math.round(+o.distance/KMH()*60),mod,lit:simLit,due:due?c.now+Math.round((dueDate(due)-simNow())/60000):null,lim:isFinite(lim)?lim:null,party});
   const hadFocus=document.activeElement&&document.activeElement.closest?[document.activeElement.closest(".offer")?.dataset.id,document.activeElement.className]:[];
   const open=new Set([...document.querySelectorAll("#list details[open]")].map(d=>d.closest(".offer")?.dataset.id));
@@ -653,19 +679,19 @@ function render(){
     rows=rows.map(x=>{const g=grp.get(local(x.row)),ac=access(x.o,c,g);return {...x,g,ac,cost:x.f.price+ac.extra};})
              .sort((a,b)=>a.g-b.g||a.cost-b.cost||a.pub-b.pub);
   }
-  if(mode===ARRIVAL)rows.sort((a,b)=>(a.f.left<0)-(b.f.left<0)||a.f.arr-b.f.arr||a.pub-b.pub);
-  // v3 preview, personal view on screen (the public order, the grades and the check still use all the rides, untouched):
-  //  hidden: beyond the declared walk limit (R23), long walk after dark (R17), not enough seats for the group (R22);
-  //  last:   arrives after the deadline (R16);  first, in "Recommended" and only after dark: lit pickup (R18). Ties keep the order above.
+  if(mode===ARRIVAL)rows.sort((a,b)=>(a.f.left<0)-(b.f.left<0)||a.f.arr-b.f.arr||a.pub-b.pub);   // explicit choice of the passenger
+  // v3 preview, personal view on screen (the public order, the grades and the check still use all the rides, untouched).
+  // Safer option for the paper (01/12/2026): the context NEVER reorders the list. Night and the arrival deadline only add a short
+  // label to the card ("Arrives late" R16, "Lit pickup" R18). Rides that are impossible are hidden: beyond the declared walk limit
+  // (R23; after dark half of it, R17) and not enough seats for the group (R22). The order changes only when the passenger picks
+  // another "Sort by" (for instance "Arrives first"); "Why this position?" then still shows the public position.
   const has=(x,k)=>(nm.get(local(x.row))||[]).some(n=>n[0]===k);
   const all=rows.length,hid={R23:0,R17:0,R22:0};
   rows=rows.filter(x=>{const k=["R23","R17","R22"].find(k=>has(x,k));if(k)hid[k]++;return !k;});
-  const rankOf=x=>has(x,"R16")?2:mode===0&&night&&has(x,"R18")?0:1;   // lit first only while the simulated clock itself is after dark
-  rows=rows.map((x,i)=>[x,i]).sort((a,b)=>rankOf(a[0])-rankOf(b[0])||a[1]-b[1]).map(a=>a[0]);
   const shown=new Set(rows.map(x=>local(x.row)));sel=sel.filter(id=>shown.has(id));if(chosen&&!shown.has(chosen))chosen=null;
-  $("wnote").hidden=rows.length===all;$("wAll").hidden=!(hid.R23+hid.R17);
+  $("wnote").hidden=rows.length===all;
   if(rows.length<all){const why=[];if(hid.R23)why.push(`pickup more than ${WALK[walk][0]} away`);if(hid.R17)why.push(`after dark, pickup more than ${fmtDist(lim/2)} away`);if(hid.R22)why.push(`fewer than ${party} seats`);
-    $("wnoteT").textContent=rows.length?`${all-rows.length} ride${all-rows.length>1?"s":""} hidden: ${why.join("; ")}.`:`No ride: ${why.join("; ")}.`;}
+    $("wnoteT").textContent=rows.length?`${all-rows.length} ride${all-rows.length>1?"s":""} hidden: ${why.join("; ")}.`:"No ride with these choices.";}
   const bs=bestStop(c);$("tip").hidden=!bs;
   if(bs){$("tipT").textContent=`Walk ${bs.w} min to ${bs.name}: ${money(bs.save,2)} less.`;$("tipGo").textContent=`Board at ${bs.name}`;$("tipGo").onclick=()=>{board=bs.k;setCity(city);render();updated();$("board").focus();};}
   
@@ -691,7 +717,8 @@ function compare(){
   $("cmpW").replaceChildren(el("span",null,`Ride ${a.no} comes first.`));
   if(LAB)$("cmpW").append(" ",el("span",null,`Difference by part: comfort ${d[0][1]}, price ${d[1][1]}, booking ${d[2][1]}.`));
 }
-$("wAll").onclick=()=>{walk=0;render();updated();$("walk").focus();};
+$("wAll").onclick=()=>{const w=wOn();walkOn=false;party=1;render();updated();(w?$("walkOn"):$("more").querySelector("summary")).focus();};   // undo the choices that hide rides
+$("walkOn").onclick=()=>{walkOn=!walkOn;render();updated();};
 $("cmpX").onclick=()=>{sel=[];render();toast("Closed");};
 $("toast").classList.remove("on");
 for(const id of ["fBase","fKm"])$(id).addEventListener("input",()=>render());
@@ -836,7 +863,7 @@ if(!store.get("cc_welcome"))welcome(true);
 nav();
 setCity(/^pt/i.test(document.documentElement.lang)?0:2);
 render();
-window.__test={runV3,simLit,distM,ctx,isNight,get S(){return S},get view(){return view},set:(o)=>{if('walk' in o)walk=o.walk;if('pos' in o)pos=o.pos;if('clock' in o)clock=o.clock;if('due' in o)due=o.due;if('party' in o)party=o.party;if('board' in o)board=o.board;if('mode' in o)mode=o.mode;},WALK,CITIES,DATA,ROUTES,CAR_KM,CAR_SEATS,WALK_SHARE,DETOUR_MIN,sim,boarded,fare,quote,simOthers,simDetour,run,server,local,setCity,render};
+window.__test={runV3,simLit,distM,ctx,isNight,get S(){return S},get view(){return view},set:(o)=>{if('walk' in o)walk=o.walk;if('walkOn' in o)walkOn=o.walkOn;if('pos' in o)pos=o.pos;if('clock' in o)clock=o.clock;if('due' in o)due=o.due;if('party' in o)party=o.party;if('board' in o)board=o.board;if('mode' in o)mode=o.mode;},WALK,CITIES,DATA,ROUTES,CAR_KM,CAR_SEATS,WALK_SHARE,DETOUR_MIN,sim,boarded,fare,quote,simOthers,simDetour,run,server,local,setCity,render};
 </script>
 <script>(function(){const s=document.getElementById("langSel");if(!s)return;const q=new URLSearchParams(location.search).get("lang");let st=null;try{st=localStorage.getItem("lang")}catch(e){}
 s.value=(q||st||navigator.language||"en").toLowerCase().startsWith("pt")?"pt":"en";
